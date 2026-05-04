@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="popup.css" />
+  <title>Attach to Zotero</title>
+</head>
+<body>
+  <header>
+    <div class="target">
+      <div class="label">Attaching</div>
+      <div id="target-title" class="title">—</div>
+      <div id="target-url" class="url">—</div>
+    </div>
+    <button id="open-options" type="button" title="Settings">⚙</button>
+  </header>
+  <div class="search-row">
+    <input id="search" type="search" placeholder="Search items by title / creator / year…" autofocus />
+  </div>
+  <ul id="results" class="results"></ul>
+  <div id="status" class="status"></div>
+  <script src="popup.js"></script>
+</body>
+</html>
