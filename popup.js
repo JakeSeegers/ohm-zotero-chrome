@@ -96,7 +96,7 @@ async function init() {
   $('#ai-fill').addEventListener('click', fillWithAi);
   chrome.runtime.sendMessage({ type: 'aiStatus' }).then((r) => {
     aiReady = !!r?.data?.ready;
-    if (lookup) $('#ai-row').hidden = !(aiReady && lookup.aiContext);
+    if (lookup) $('#ai-row').hidden = $('#ai-peek').hidden = !(aiReady && lookup.aiContext);
   }).catch(() => {});
 
   doSearch('');
@@ -404,6 +404,13 @@ function renderPreview(data, { keepForm = false } = {}) {
 
   $('#use-page-data').hidden = !(pageRecord && data.id);
   $('#ai-row').hidden = !(aiReady && data.aiContext);
+  $('#ai-peek').hidden = !(aiReady && data.aiContext);
+  if (data.aiContext) {
+    $('#ai-excerpt').textContent = data.aiContext;
+    const full = pageRecord?.rawTextLength;
+    $('#ai-peek-summary').textContent = `What the AI sees: ${data.aiContext.length.toLocaleString()} characters` +
+      (full ? ` (the page has ${full.toLocaleString()} characters of text)` : '');
+  }
   if (!keepForm) {
     $('#ai-note').textContent = '';
     $('#ai-type').hidden = true;

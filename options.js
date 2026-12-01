@@ -61,6 +61,29 @@ load();
 
 // ---------- AI helper settings (stored in chrome.storage.local: this computer only) ----------
 
+import { KNOWN_CLAUDE_MODELS, estimateClickCost, DEFAULTS } from './lib/ai.js';
+
+let claudeCaps = {}; // per-model options from "Load models from my account"
+
+function costLabel(perClick) {
+  if (perClick == null) return 'price unknown';
+  if (perClick < 0.001) return 'under $0.001 per click';
+  if (perClick < 0.01) return `about $${perClick.toFixed(3)} per click`;
+  return `about $${perClick.toFixed(2)} per click`;
+}
+
+function fillClaudeModels(models, selected) {
+  const select = document.getElementById('claudeModel');
+  select.replaceChildren();
+  models.forEach((m, i) => {
+    const perClick = m.perClick !== undefined ? m.perClick : estimateClickCost(m.id);
+    const tag = i === 0 && perClick != null ? ' (cheapest)' : '';
+    select.add(new Option(`${m.name}: ${costLabel(perClick)}${tag}`, m.id));
+  });
+  if (selected && ![...select.options].some((o) => o.value === selected)) select.add(new Option(`${selected} (saved)`, selected));
+  select.value = selected || models[0]?.id || '';
+}
+
 const $id = (x) => document.getElementById(x);
 
 function aiStatus(text, kind) {
@@ -76,10 +99,11 @@ function showAiBoxes() {
 }
 
 async function loadAi() {
-  const s = await chrome.storage.local.get(['aiProvider', 'claudeApiKey', 'claudeModel', 'ollamaUrl', 'ollamaModel']);
+  const s = await chrome.storage.local.get(['aiProvider', 'claudeApiKey', 'claudeModel', 'claudeModelList', 'claudeModelCaps', 'ollamaUrl', 'ollamaModel']);
   $id('aiProvider').value = s.aiProvider || 'off';
   $id('claudeApiKey').value = s.claudeApiKey || '';
-  $id('claudeModel').value = s.claudeModel || 'claude-opus-5-5';
+  claudeCaps = s.claudeModelCaps || {};
+  fillClaudeModels(s.claudeModelList?.length ? s.claudeModelList : KNOWN_CLAUDE_MODELS, s.claudeModel || DEFAULTS.claudeModel);
   $id('ollamaUrl').value = s.ollamaUrl || 'http://localhost:11434';
   if (s.ollamaModel) $id('ollamaModel').add(new Option(s.ollamaModel, s.ollamaModel, true, true));
   showAiBoxes();
@@ -89,11 +113,27 @@ async function saveAi() {
   await chrome.storage.local.set({
     aiProvider: $id('aiProvider').value,
     claudeApiKey: $id('claudeApiKey').value.trim(),
-    claudeModel: $id('claudeModel').value.trim() || 'claude-opus-5-5',
+    claudeModel: $id('claudeModel').value || DEFAULTS.claudeModel,
+    claudeModelCaps: claudeCaps,
     ollamaUrl: $id('ollamaUrl').value.trim() || 'http://localhost:11434',
     ollamaModel: $id('ollamaModel').value
   });
   aiStatus('AI settings saved.', 'success');
+}
+
+async function loadClaudeModels() {
+  aiStatus('Asking Anthropic which models your key can use…');
+  const resp = await chrome.runtime.sendMessage({ type: 'claudeModels', apiKey: $id('claudeApiKey').value.trim() });
+  if (!resp?.ok) {
+    aiStatus(resp?.error || 'Could not load the models.', 'error');
+    return;
+  }
+  const usable = resp.data.filter((m) => m.structuredOutputs);
+  claudeCaps = Object.fromEntries(resp.data.map((m) => [m.id, { effortLow: m.effortLow, structuredOutputs: m.structuredOutputs }]));
+  const current = $id('claudeModel').value;
+  fillClaudeModels(usable, usable.some((m) => m.id === current) ? current : usable[0]?.id);
+  await chrome.storage.local.set({ claudeModelList: usable, claudeModelCaps: claudeCaps });
+  aiStatus(`Your key can use ${usable.length} model(s) that work here. The cheapest is selected unless you chose another. Click Save AI settings.`, 'success');
 }
 
 async function findOllamaModels() {
@@ -138,4 +178,5 @@ $id('aiProvider').addEventListener('change', showAiBoxes);
 $id('ai-save').addEventListener('click', saveAi);
 $id('ai-test').addEventListener('click', testAi);
 $id('ollama-models').addEventListener('click', findOllamaModels);
+$id('claude-models').addEventListener('click', loadClaudeModels);
 loadAi();

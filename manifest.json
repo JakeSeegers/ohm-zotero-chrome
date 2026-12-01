@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Zotero Link Attacher",
   "description": "Save any page to your Zotero web library: official records from DOI, ISBN, PubMed or arXiv IDs, or a citation built from the page itself (museums, news, blogs, video). Or attach a page link to an existing item.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "permissions": [
     "storage",
     "contextMenus",

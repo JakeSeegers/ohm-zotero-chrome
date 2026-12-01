@@ -1,7 +1,7 @@
 import { searchItems, attachLink, getItemSchema, findDuplicates, createItem, listCollections } from './lib/zotero.js';
 import { fetchCsl, enrichFromCrossref, zoteroTypeFor, cslToZotero } from './lib/doi.js';
 import { identify, normalizeId, idToDoi } from './lib/ids.js';
-import { extractCitation, listOllamaModels, getAiSettings } from './lib/ai.js';
+import { extractCitation, listOllamaModels, listClaudeModels, getAiSettings } from './lib/ai.js';
 import { verifyExtraction } from './lib/ai-verify.js';
 
 /** Ask the AI about an excerpt, then keep only answers whose quotes check out. */
@@ -193,6 +193,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       } else if (msg?.type === 'aiStatus') {
         const s = await getAiSettings();
         sendResponse({ ok: true, data: { provider: s.aiProvider, ready: s.aiProvider === 'claude' ? !!s.claudeApiKey : s.aiProvider === 'ollama' ? !!s.ollamaModel : false } });
+      } else if (msg?.type === 'claudeModels') {
+        const key = msg.apiKey || (await getAiSettings()).claudeApiKey;
+        sendResponse({ ok: true, data: await listClaudeModels(key) });
       } else if (msg?.type === 'ollamaModels') {
         sendResponse({ ok: true, data: await listOllamaModels(msg.url) });
       } else if (msg?.type === 'titleSearch') {

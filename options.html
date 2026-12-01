@@ -95,9 +95,11 @@
     <div class="help">Create one at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>. This is separate from a Claude.ai subscription and is billed per use.
       The key is stored only in this browser on this computer (not synced), and page excerpts are sent to Anthropic when you use the AI.</div>
     <label>Claude model
-      <input id="claudeModel" type="text" placeholder="claude-opus-5-5" />
+      <div class="row"><select id="claudeModel"></select>
+      <button id="claude-models" class="secondary" type="button" style="flex:none">Load models from my account</button></div>
     </label>
-    <div class="help">Default: <code>claude-opus-5-5</code>. You can enter another model name, for example a cheaper Haiku or Sonnet model.</div>
+    <div class="help">Cheapest first. The cost is a rough estimate for one "Fill gaps" click (about 2,500 tokens in and 1,000 out) at list prices, which can change.
+      Click <b>Load models from my account</b> to see exactly which models your key can use.</div>
   </div>
 
   <div id="ollama-box" class="box" hidden>
