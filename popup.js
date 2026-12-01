@@ -299,7 +299,7 @@ function renderPreview(data, { keepForm = false } = {}) {
     const el = $(`#src-${k}`);
     const v = data.id ? '' : src[k];
     el.textContent = v ? `· from ${v}` : (data.id ? '' : '· not found');
-    el.className = `src${v ? '' : ' missing'}${/page text|web address|tab title|author page links|site logo|copyright/.test(v || '') ? ' weak' : ''}`;
+    el.className = `src${v ? '' : ' missing'}${/page text|web address|tab title|first heading|author page links|site logo|copyright/.test(v || '') ? ' weak' : ''}`;
   }
   if (!keepForm) fillForm(item);
   else {
