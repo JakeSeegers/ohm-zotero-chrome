@@ -3,6 +3,22 @@ async function load() {
   document.getElementById('apiKey').value = cfg.apiKey || '';
   document.getElementById('libraryType').value = cfg.libraryType || 'user';
   document.getElementById('libraryId').value = cfg.libraryId || '';
+  showSaved(cfg);
+}
+
+/** Show what the popup will use, so a passing test is never mistaken for saved settings. */
+function showSaved(cfg) {
+  const el = document.getElementById('saved-info');
+  if (cfg.apiKey && cfg.libraryId) {
+    el.textContent = `Saved in this copy of the extension: key ending …${cfg.apiKey.slice(-4)}, ${cfg.libraryType === 'group' ? 'group' : 'user'} library ${cfg.libraryId}.`;
+  } else {
+    el.textContent = 'Nothing is saved yet in this copy of the extension. (A copy loaded from a new folder starts with empty settings.)';
+  }
+}
+
+async function storeConfig(cfg) {
+  await chrome.storage.sync.set(cfg);
+  showSaved(cfg);
 }
 
 function setStatus(text, kind) {
@@ -32,7 +48,11 @@ async function save() {
     if (!found) return; // findLibraries already shows what went wrong
     cfg = readForm();
   }
-  await chrome.storage.sync.set(cfg);
+  await storeConfig(cfg);
+  if (found === 'read') {
+    setStatus('Saved, but this key is read only: you can search and attach links, but saving new items will fail. Edit the key on zotero.org and tick "Allow write access".', 'error');
+    return;
+  }
   setStatus(found
     ? `Saved. Your library was found from the key (${cfg.libraryType === 'group' ? 'group' : 'user'} ${cfg.libraryId}). To use another library, choose it above and click Save again.`
     : 'Saved.', 'success');
@@ -58,7 +78,8 @@ async function test() {
       return;
     }
     const total = res.headers.get('Total-Results');
-    setStatus(`Connection OK${total ? ` (library has ${total} top-level item${total === '1' ? '' : 's'})` : ''}.`, 'success');
+    await storeConfig(cfg);
+    setStatus(`Connection OK${total ? ` (library has ${total} top-level item${total === '1' ? '' : 's'})` : ''}. Settings saved.`, 'success');
   } catch (e) {
     setStatus('Failed: ' + (e?.message || e), 'error');
   }
@@ -119,7 +140,7 @@ async function findLibraries() {
     ? `Found ${libs.length} librar${libs.length === 1 ? 'y' : 'ies'}. Choose one, then click Save.`
     : 'This key is read only, so the extension cannot save items. Edit the key on zotero.org and tick "Allow write access".',
   writable ? 'success' : 'error');
-  return writable > 0;
+  return writable > 0 ? 'write' : 'read';
 }
 
 function applyPick() {
