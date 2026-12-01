@@ -150,7 +150,7 @@ function renderMatches(matches, lead) {
     const meta = document.createElement('div');
     meta.className = 'match-meta';
     const authors = m.authors.length > 3 ? `${m.authors.slice(0, 3).join(', ')} et al.` : m.authors.join(', ');
-    meta.textContent = [authors, m.year, m.container, m.reasons.join(', ')].filter(Boolean).join(' · ');
+    meta.textContent = [authors, m.year, m.container, m.cited ? `cited ${m.cited}×` : '', m.reasons.join(', ')].filter(Boolean).join(' · ');
     li.append(top, meta);
     li.addEventListener('click', () => {
       $('#doi').value = m.doi;
