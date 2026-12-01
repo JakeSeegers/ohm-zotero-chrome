@@ -1,12 +1,13 @@
 import { searchItems, attachLink, getItemSchema, findDuplicates, createItem, listCollections } from './lib/zotero.js';
 import { fetchCsl, enrichFromCrossref, zoteroTypeFor, cslToZotero } from './lib/doi.js';
 import { identify, normalizeId, idToDoi } from './lib/ids.js';
-import { fetchPubmed, convertPmcid, pmidForDoi, fetchIsbn, searchCrossrefByTitle } from './lib/sources.js';
+import { fetchPubmed, pmidForPmcid, pmidForDoi, fetchIsbn, searchCrossrefByTitle } from './lib/sources.js';
 
 const ID_NAMES = { doi: 'DOI', arxiv: 'arXiv ID', pmid: 'PubMed ID', pmcid: 'PMCID', isbn: 'ISBN' };
 
 async function cslFromDoi(doi) {
   const { doi: found, csl } = await fetchCsl(doi);
+  if (!csl.source) csl.source = 'DataCite';
   return { csl: await enrichFromCrossref(found, csl), doi: found };
 }
 
@@ -31,7 +32,7 @@ async function resolve(id) {
       const doi = idToDoi(id);
       try {
         const { csl } = await cslFromDoi(doi);
-        return { csl, from: `DOI record (${csl.source || 'DataCite'})` };
+        return { csl, from: `DOI record (${csl.source})` };
       } catch (e) {
         if (id.kind !== 'doi') throw e;
         // Backup: the same DOI in PubMed.
@@ -43,12 +44,8 @@ async function resolve(id) {
     }
     case 'pmid':
       return cslFromPmid(id.value);
-    case 'pmcid': {
-      const { pmid, doi } = await convertPmcid(id.value);
-      if (pmid) return cslFromPmid(pmid, id.value);
-      const { csl } = await cslFromDoi(doi);
-      return { csl: { ...csl, _pmcid: id.value }, from: `DOI record (${csl.source || 'DataCite'})` };
-    }
+    case 'pmcid':
+      return cslFromPmid(await pmidForPmcid(id.value), id.value);
     case 'isbn': {
       const csl = await fetchIsbn(id.value);
       return { csl, from: csl.source };
@@ -62,7 +59,7 @@ async function resolve(id) {
  * Look up what the user typed (query) or what the page had (id).
  * Returns either { kind: 'item', … } or { kind: 'matches', matches } for a title search.
  */
-async function lookup({ query, id, pageUrl }) {
+export async function lookup({ query, id, pageUrl }) {
   const ident = id ? normalizeId(id.kind, id.value) : identify(query);
   if (!ident) throw new Error('That does not look like a valid DOI, ISBN, PubMed ID, PMCID or arXiv ID.');
   if (ident.kind === 'title') {

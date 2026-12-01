@@ -18,7 +18,6 @@
     "https://*.crosscite.org/*",
     "https://*.medra.org/*",
     "https://eutils.ncbi.nlm.nih.gov/*",
-    "https://www.ncbi.nlm.nih.gov/*",
     "https://openlibrary.org/*",
     "https://www.googleapis.com/*"
   ],
