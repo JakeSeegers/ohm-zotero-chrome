@@ -142,14 +142,14 @@ async function autoDetect() {
 async function showPageItem(lead) {
   if (!pageRecord) return;
   $('#matches').hidden = true;
-  const { csl, itemType, why } = recordToCsl(pageRecord);
+  const { csl, itemType, why, sources } = recordToCsl(pageRecord);
   hint(`${lead} Building the citation from the page's own data…`);
   const resp = await chrome.runtime.sendMessage({ type: 'pageItem', csl, itemType, pageUrl: target?.url });
   if (!resp?.ok) {
     hint(resp?.error || 'Could not build an item from this page.');
     return;
   }
-  lookup = { ...resp.data, why };
+  lookup = { ...resp.data, why, sources };
   hint(`${lead} Citation built from the page's own data. Check it and fix anything wrong before saving.`);
   renderPreview(lookup);
 }
@@ -293,6 +293,14 @@ function renderPreview(data, { keepForm = false } = {}) {
   if (![...select.options].some((o) => o.value === itemType)) select.add(new Option(itemType, itemType));
   select.value = itemType;
   $('#type-why').textContent = why ? `(${why})` : '';
+  // Where each value came from (only for items built from the page itself).
+  const src = data.sources || {};
+  for (const k of ['title', 'creators', 'date', 'container']) {
+    const el = $(`#src-${k}`);
+    const v = data.id ? '' : src[k];
+    el.textContent = v ? `· from ${v}` : (data.id ? '' : '· not found');
+    el.className = `src${v ? '' : ' missing'}${/page text|web address|tab title|author page links|site logo|copyright/.test(v || '') ? ' weak' : ''}`;
+  }
   if (!keepForm) fillForm(item);
   else {
     // Keep what the user typed, but show the container box for the new type.

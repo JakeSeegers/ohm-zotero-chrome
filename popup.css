@@ -160,3 +160,6 @@ button.linkish { border: none; background: none; color: #2563eb; padding: 0; mar
 .matches li.matches-head:hover { background: #f7f9fc; }
 
 [hidden] { display: none !important; }
+.src { font-size: 10px; color: #8a94a6; font-weight: normal; }
+.src.weak { color: #a16207; }
+.src.missing { color: #b00020; }
