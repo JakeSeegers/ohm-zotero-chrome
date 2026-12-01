@@ -55,6 +55,71 @@ async function test() {
   }
 }
 
+// Ask Zotero which libraries this key can reach, and fill in the type and ID.
+async function findLibraries() {
+  const apiKey = document.getElementById('apiKey').value.trim();
+  if (!apiKey) {
+    setStatus('Paste your Zotero API key first.', 'error');
+    return;
+  }
+  setStatus('Asking Zotero about this key…');
+  const headers = { 'Zotero-API-Key': apiKey, 'Zotero-API-Version': '3' };
+  let key;
+  try {
+    const res = await fetch('https://api.zotero.org/keys/current', { headers });
+    if (res.status === 403 || res.status === 404) {
+      setStatus('Zotero did not accept this key. Check that you copied all of it.', 'error');
+      return;
+    }
+    if (!res.ok) throw new Error(`Zotero API ${res.status}`);
+    key = await res.json();
+  } catch (e) {
+    setStatus('Could not reach Zotero: ' + (e?.message || e), 'error');
+    return;
+  }
+  const access = key.access || {};
+  const libs = [];
+  if (access.user?.library) {
+    libs.push({ type: 'user', id: String(key.userID), name: `My library (${key.username || key.userID})`, write: Boolean(access.user.write) });
+  }
+  if (access.groups) {
+    try {
+      const res = await fetch(`https://api.zotero.org/users/${key.userID}/groups?format=json&limit=100`, { headers });
+      if (res.ok) {
+        for (const g of await res.json()) {
+          const rights = access.groups[g.id] || access.groups.all || {};
+          if (rights.library) libs.push({ type: 'group', id: String(g.id), name: `Group: ${g.data?.name || g.id}`, write: Boolean(rights.write) });
+        }
+      }
+    } catch { /* groups are optional */ }
+  }
+  if (!libs.length) {
+    setStatus('This key has no library access. Edit the key on zotero.org and tick "Allow library access".', 'error');
+    return;
+  }
+  const pick = document.getElementById('lib-pick');
+  pick.replaceChildren();
+  for (const l of libs) pick.add(new Option(`${l.name}${l.write ? '' : ' — read only, cannot save'}`, `${l.type}:${l.id}`));
+  const current = `${document.getElementById('libraryType').value}:${document.getElementById('libraryId').value}`;
+  const best = libs.find((l) => `${l.type}:${l.id}` === current) || libs.find((l) => l.write) || libs[0];
+  pick.value = `${best.type}:${best.id}`;
+  document.getElementById('lib-pick-label').hidden = false;
+  applyPick();
+  const writable = libs.filter((l) => l.write).length;
+  setStatus(writable
+    ? `Found ${libs.length} librar${libs.length === 1 ? 'y' : 'ies'}. Choose one, then click Save.`
+    : 'This key is read only, so the extension cannot save items. Edit the key on zotero.org and tick "Allow write access".',
+  writable ? 'success' : 'error');
+}
+
+function applyPick() {
+  const [type, id] = document.getElementById('lib-pick').value.split(':');
+  document.getElementById('libraryType').value = type;
+  document.getElementById('libraryId').value = id;
+}
+
+document.getElementById('find-libs').addEventListener('click', findLibraries);
+document.getElementById('lib-pick').addEventListener('change', applyPick);
 document.getElementById('save').addEventListener('click', save);
 document.getElementById('test').addEventListener('click', test);
 load();

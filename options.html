@@ -55,7 +55,15 @@
   <label>API key
     <input id="apiKey" type="password" placeholder="Zotero API key" autocomplete="off" />
   </label>
-  <div class="help">Create one at <a href="https://www.zotero.org/settings/keys/new" target="_blank" rel="noopener">zotero.org/settings/keys</a>. Grant <em>Allow library access</em> and <em>Allow notes &amp; file editing</em>.</div>
+  <div class="help">Create one at <a href="https://www.zotero.org/settings/keys/new" target="_blank" rel="noopener">zotero.org/settings/keys/new</a>:
+    under <em>Personal Library</em> tick <em>Allow library access</em> and <em>Allow write access</em>
+    (and under <em>Default Group Permissions</em> choose <em>Read/Write</em> if you save to group libraries). Then click <em>Save Key</em> and copy it here.</div>
+  <div class="actions" style="margin-top:8px">
+    <button id="find-libs" class="secondary" type="button">Find my libraries</button>
+  </div>
+  <label id="lib-pick-label" hidden>Library to save into
+    <select id="lib-pick"></select>
+  </label>
 
   <div class="row">
     <label>Library type
@@ -68,7 +76,9 @@
       <input id="libraryId" type="text" inputmode="numeric" placeholder="numeric id" />
     </label>
   </div>
-  <div class="help">User ID is on the same Zotero settings page (a number). Group IDs are visible in the URL of the group's Zotero library — for example the OHM group is <code>3757017</code>.</div>
+  <div class="help"><b>Find my libraries</b> fills these in for you. By hand: your user ID is the number shown as
+    "Your user ID for use in API calls" on <a href="https://www.zotero.org/settings/keys" target="_blank" rel="noopener">zotero.org/settings/keys</a>.
+    A group's ID is the number in its web address — for example the OHM group is <code>3757017</code>.</div>
 
   <div class="actions">
     <button id="save" class="primary" type="button">Save</button>
