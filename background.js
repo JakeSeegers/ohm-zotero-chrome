@@ -66,18 +66,9 @@ export async function lookup({ query, id, pageUrl }) {
     return { kind: 'matches', matches: await searchCrossrefByTitle({ title: ident.value }) };
   }
   const { csl, from } = await resolve(ident);
-  let itemType = zoteroTypeFor(csl);
-  let schema;
-  try {
-    schema = await getItemSchema(itemType);
-  } catch {
-    itemType = 'document';
-    schema = await getItemSchema(itemType);
-  }
-  const item = cslToZotero(csl, schema.template, schema.creatorTypes, {
-    doi: idToDoi(ident) || undefined,
-    pageUrl
-  });
+  const opts = { doi: idToDoi(ident) || undefined, pageUrl };
+  const built = await buildItem(csl, zoteroTypeFor(csl), opts);
+  const { item } = built;
   if (ident.kind === 'arxiv') {
     if ('archiveID' in item) item.archiveID = item.archiveID || `arXiv:${ident.value}`;
     else item.extra = [item.extra, `arXiv: ${ident.value}`].filter(Boolean).join('\n');
@@ -86,7 +77,31 @@ export async function lookup({ query, id, pageUrl }) {
   try {
     duplicates = await findDuplicates(item);
   } catch { /* duplicate check is best effort */ }
-  return { kind: 'item', id: ident, idName: ID_NAMES[ident.kind], from, itemType, item, duplicates };
+  return { kind: 'item', id: ident, idName: ID_NAMES[ident.kind], from, csl, opts, ...built, duplicates };
+}
+
+/** CSL -> Zotero item of the given type (falls back to "document" if Zotero does not know the type). */
+async function buildItem(csl, itemType, opts = {}) {
+  let schema;
+  try {
+    schema = await getItemSchema(itemType);
+  } catch {
+    itemType = 'document';
+    schema = await getItemSchema(itemType);
+  }
+  const item = cslToZotero(csl, schema.template, schema.creatorTypes, opts);
+  return { item, itemType, creatorTypes: schema.creatorTypes };
+}
+
+/** Item built from the page's own data (no identifier). */
+async function pageItem({ csl, itemType, pageUrl }) {
+  const opts = { pageUrl, noCatalog: true };
+  const built = await buildItem(csl, itemType, opts);
+  let duplicates = [];
+  try {
+    duplicates = await findDuplicates(built.item);
+  } catch { /* best effort */ }
+  return { kind: 'item', id: null, from: "this page's own data", csl, opts, ...built, duplicates };
 }
 
 async function saveItem({ item, attach, collectionKey, tags }) {
@@ -160,6 +175,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         sendResponse({ ok: true, data });
       } else if (msg?.type === 'lookup') {
         sendResponse({ ok: true, data: await lookup(msg) });
+      } else if (msg?.type === 'pageItem') {
+        sendResponse({ ok: true, data: await pageItem(msg) });
+      } else if (msg?.type === 'buildItem') {
+        sendResponse({ ok: true, data: await buildItem(msg.csl, msg.itemType, msg.opts) });
       } else if (msg?.type === 'titleSearch') {
         sendResponse({ ok: true, data: await searchCrossrefByTitle(msg.meta) });
       } else if (msg?.type === 'listCollections') {

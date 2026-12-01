@@ -24,9 +24,19 @@
     <div id="doi-source" class="hint"></div>
     <ul id="matches" class="matches" hidden></ul>
     <div id="doi-preview" class="preview" hidden>
-      <div class="preview-type" id="preview-type"></div>
-      <div class="preview-title" id="preview-title"></div>
-      <div class="preview-meta" id="preview-meta"></div>
+      <div class="type-row">
+        <select id="item-type" title="Item type"></select>
+        <span id="type-why" class="hint"></span>
+      </div>
+      <label class="f">Title<input id="f-title" type="text" /></label>
+      <label class="f">Creators <span class="hint">one per line: "Last, First" for a person, or a single name</span>
+        <textarea id="f-creators" rows="2" spellcheck="false"></textarea></label>
+      <div class="f-row">
+        <label class="f">Date<input id="f-date" type="text" placeholder="e.g. 2024-09-18 or ca. 1890" /></label>
+        <label class="f" id="f-container-wrap"><span id="f-container-name">Website</span><input id="f-container" type="text" /></label>
+      </div>
+      <div id="other-fields" class="other-fields"></div>
+      <button id="use-page-data" class="linkish" type="button" hidden>Use this page's own data instead</button>
       <div class="dup" id="dup" hidden>
         <div>Already in your library:</div>
         <ul id="dup-list"></ul>

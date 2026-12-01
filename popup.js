@@ -1,11 +1,43 @@
 import { scanPage } from './lib/page.js';
 import { identify, pickBestId } from './lib/ids.js';
+import { scrapePage, recordToCsl, looksScholarly } from './lib/scrape.js';
 
 const $ = (sel) => document.querySelector(sel);
 
 let target = null;   // { url, title, note, tabId, linkOnly }
-let lookup = null;   // result of the last identifier lookup
+let lookup = null;   // current item being prepared: { item, itemType, creatorTypes, csl, opts, from, duplicates, … }
+let pageRecord = null; // scrapePage() result for this page (if we could read it)
 let collectionsLoaded = false;
+
+const ID_NAMES = { doi: 'DOI', arxiv: 'arXiv ID', pmid: 'PubMed ID', pmcid: 'PMCID', isbn: 'ISBN' };
+
+const ITEM_TYPES = [
+  ['webpage', 'Web Page'], ['blogPost', 'Blog Post'], ['newspaperArticle', 'Newspaper Article'],
+  ['magazineArticle', 'Magazine Article'], ['journalArticle', 'Journal Article'], ['preprint', 'Preprint'],
+  ['book', 'Book'], ['bookSection', 'Book Section'], ['report', 'Report'], ['thesis', 'Thesis'],
+  ['conferencePaper', 'Conference Paper'], ['artwork', 'Artwork'], ['videoRecording', 'Video Recording'],
+  ['film', 'Film'], ['tvBroadcast', 'TV Broadcast'], ['radioBroadcast', 'Radio Broadcast'], ['podcast', 'Podcast'],
+  ['audioRecording', 'Audio Recording'], ['forumPost', 'Forum / Social Post'], ['encyclopediaArticle', 'Encyclopedia Article'],
+  ['dictionaryEntry', 'Dictionary Entry'], ['presentation', 'Presentation'], ['interview', 'Interview'],
+  ['letter', 'Letter'], ['manuscript', 'Manuscript'], ['map', 'Map'], ['dataset', 'Dataset'],
+  ['computerProgram', 'Software'], ['standard', 'Standard'], ['document', 'Document']
+];
+
+// Where the "site / publication" box writes, in order of preference, with its label.
+const CONTAINER_FIELDS = [
+  ['publicationTitle', 'Publication'], ['bookTitle', 'Book title'], ['proceedingsTitle', 'Proceedings'],
+  ['blogTitle', 'Blog'], ['websiteTitle', 'Website'], ['encyclopediaTitle', 'Encyclopedia'],
+  ['dictionaryTitle', 'Dictionary'], ['forumTitle', 'Forum / site'], ['programTitle', 'Program'],
+  ['repository', 'Repository'], ['archive', 'Museum / archive'], ['studio', 'Studio / channel'],
+  ['institution', 'Institution'], ['university', 'University'], ['publisher', 'Publisher']
+];
+
+const FIELD_LABELS = {
+  artworkMedium: 'Medium', artworkSize: 'Size', archiveLocation: 'Loc. in archive', archive: 'Archive',
+  runningTime: 'Running time', abstractNote: 'Abstract', reportNumber: 'Report no.', websiteType: 'Type',
+  publicationTitle: 'Publication', journalAbbreviation: 'Journal abbr.', numPages: '# of pages',
+  episodeNumber: 'Episode', libraryCatalog: 'Catalog', DOI: 'DOI', ISBN: 'ISBN', ISSN: 'ISSN'
+};
 
 async function init() {
   const params = new URLSearchParams(location.search);
@@ -29,12 +61,17 @@ async function init() {
     $('#target-title').textContent = 'No URL available';
   }
 
+  const typeSelect = $('#item-type');
+  for (const [value, label] of ITEM_TYPES) typeSelect.add(new Option(label, value));
+  typeSelect.addEventListener('change', () => changeType(typeSelect.value));
+
   $('#open-options').addEventListener('click', () => chrome.runtime.openOptionsPage());
   $('#doi-form').addEventListener('submit', (e) => {
     e.preventDefault();
     doLookup({ query: $('#doi').value }, 'you typed it');
   });
   $('#doi-save').addEventListener('click', saveNewItem);
+  $('#use-page-data').addEventListener('click', () => showPageItem('You chose the page data.'));
 
   const search = $('#search');
   let timer;
@@ -53,12 +90,20 @@ async function init() {
   autoDetect();
 }
 
-// ---------- Identifiers: find, look up, save ----------
-
-const ID_NAMES = { doi: 'DOI', arxiv: 'arXiv ID', pmid: 'PubMed ID', pmcid: 'PMCID', isbn: 'ISBN' };
+// ---------- Reading the page ----------
 
 function hint(text) {
   $('#doi-source').textContent = text;
+}
+
+async function runInPage(func) {
+  if (target?.tabId == null || target.linkOnly) return null;
+  try {
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: target.tabId }, func });
+    return res?.result ?? null;
+  } catch {
+    return null; // chrome:// pages, the PDF viewer, the Web Store … cannot be read
+  }
 }
 
 /** Find the best identifier on the page, and the page's own title/authors/year. */
@@ -68,17 +113,9 @@ async function scanTarget() {
     const id = identify(target.url);
     return id && id.kind !== 'title' ? { ...id, source: target.linkOnly ? 'the link' : 'page URL' } : null;
   };
-  if (target.linkOnly) return { id: fromUrl() };
-  if (target.tabId != null) {
-    try {
-      const [res] = await chrome.scripting.executeScript({ target: { tabId: target.tabId }, func: scanPage });
-      const scan = res?.result || {};
-      return { id: pickBestId(scan.ids) || fromUrl(), meta: scan.meta };
-    } catch {
-      // Pages like chrome:// or the PDF viewer cannot be scripted. Use the URL only.
-    }
-  }
-  return { id: fromUrl() };
+  const [scan, record] = await Promise.all([runInPage(scanPage), runInPage(scrapePage)]);
+  pageRecord = record;
+  return { id: pickBestId(scan?.ids) || fromUrl(), meta: scan?.meta };
 }
 
 async function autoDetect() {
@@ -88,19 +125,36 @@ async function autoDetect() {
     doLookup({ id }, `${ID_NAMES[id.kind]} found in ${id.source}`);
     return;
   }
-  if (meta?.title) {
-    hint('No ID on this page. Searching Crossref by the page title…');
-    const resp = await chrome.runtime.sendMessage({ type: 'titleSearch', meta });
-    if (!resp?.ok) {
-      hint(resp?.error || 'Title search failed.');
-      return;
-    }
-    renderMatches(resp.data, 'No ID on this page.');
+  if (!pageRecord) {
+    hint('No ID found, and this page cannot be read. Type a DOI, ISBN, PubMed ID, arXiv ID or a title above.');
+    $('#doi').focus();
     return;
   }
-  hint('No ID found on this page. Type a DOI, ISBN, PubMed ID, arXiv ID or a title above.');
-  $('#doi').focus();
+  // No identifier: build the item from the page itself. If the page looks like a published
+  // scholarly work, also look for its official record by title.
+  await showPageItem('No ID on this page.');
+  if (looksScholarly(pageRecord) && meta?.title) {
+    const resp = await chrome.runtime.sendMessage({ type: 'titleSearch', meta });
+    if (resp?.ok && resp.data.length) renderMatches(resp.data, 'This may be a published work.', true);
+  }
 }
+
+async function showPageItem(lead) {
+  if (!pageRecord) return;
+  $('#matches').hidden = true;
+  const { csl, itemType, why } = recordToCsl(pageRecord);
+  hint(`${lead} Building the citation from the page's own data…`);
+  const resp = await chrome.runtime.sendMessage({ type: 'pageItem', csl, itemType, pageUrl: target?.url });
+  if (!resp?.ok) {
+    hint(resp?.error || 'Could not build an item from this page.');
+    return;
+  }
+  lookup = { ...resp.data, why };
+  hint(`${lead} Citation built from the page's own data. Check it and fix anything wrong before saving.`);
+  renderPreview(lookup);
+}
+
+// ---------- Identifier lookups and title matches ----------
 
 async function doLookup(params, sourceText) {
   $('#doi-preview').hidden = true;
@@ -111,6 +165,7 @@ async function doLookup(params, sourceText) {
   const resp = await chrome.runtime.sendMessage({ type: 'lookup', ...params, pageUrl: target?.url });
   if (!resp?.ok) {
     hint(resp?.error || 'Lookup failed');
+    if (pageRecord) $('#use-page-data').hidden = false;
     return;
   }
   if (resp.data.kind === 'matches') {
@@ -127,15 +182,18 @@ function capitalize(s) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-function renderMatches(matches, lead) {
+function renderMatches(matches, lead, keepHint = false) {
   const ul = $('#matches');
   ul.innerHTML = '';
   if (!matches?.length) {
     ul.hidden = true;
-    hint(`${lead} No good match was found in Crossref. Try a DOI, an ISBN, or a shorter title.`);
+    if (!keepHint) hint(`${lead} No good match was found in Crossref. Try a DOI, an ISBN, or a shorter title.`);
     return;
   }
-  hint(`${lead} Matches from Crossref by title. Check that it is the right work, then click it:`);
+  const head = document.createElement('li');
+  head.className = 'matches-head';
+  head.textContent = `${lead} Official records found by title. Click one to use it instead:`;
+  ul.appendChild(head);
   for (const m of matches) {
     const li = document.createElement('li');
     li.title = m.reasons.join(', ');
@@ -161,27 +219,88 @@ function renderMatches(matches, lead) {
   ul.hidden = false;
 }
 
-function formatCreators(creators) {
-  const names = (creators || []).map((c) => c.lastName || c.name).filter(Boolean);
-  if (names.length > 3) return `${names.slice(0, 3).join(', ')} et al.`;
-  return names.join(', ');
+// ---------- The editable preview ----------
+
+function containerField(item) {
+  // Every type has an "archive" field, so only artworks use it as their "where".
+  if (item.itemType === 'artwork') return ['archive', 'Museum / archive'];
+  return CONTAINER_FIELDS.find(([f]) => f !== 'archive' && Object.prototype.hasOwnProperty.call(item, f)) || null;
 }
 
-function renderPreview({ item, itemType, duplicates }) {
-  $('#preview-type').textContent = itemType.replace(/([A-Z])/g, ' $1');
-  $('#preview-title').textContent = (item.title || '(no title)').replace(/<[^>]+>/g, '');
-  const container = item.publicationTitle || item.bookTitle || item.proceedingsTitle || item.repository ||
-    item.websiteTitle || item.publisher || '';
-  let volIssue = item.volume || '';
-  if (item.issue) volIssue += `(${item.issue})`;
-  const parts = [
-    formatCreators(item.creators),
-    (item.date || '').slice(0, 4),
-    container,
-    volIssue,
-    item.pages ? `pp. ${item.pages}` : ''
-  ].filter(Boolean);
-  $('#preview-meta').textContent = parts.join(' · ');
+function creatorsToText(creators) {
+  return (creators || []).map((c) => (c.name != null && !c.lastName ? c.name : [c.lastName, c.firstName].filter(Boolean).join(', '))).join('\n');
+}
+
+function textToCreators(text, previous, creatorTypes) {
+  const valid = new Set(creatorTypes || []);
+  const primary = (creatorTypes || [])[0] || 'author';
+  return text.split('\n').map((l) => l.trim()).filter(Boolean).map((line, i) => {
+    const prevType = previous?.[i]?.creatorType;
+    const creatorType = prevType && valid.has(prevType) ? prevType : primary;
+    if (line.includes(',')) {
+      const [lastName, ...rest] = line.split(',');
+      return { creatorType, lastName: lastName.trim(), firstName: rest.join(',').trim() };
+    }
+    return { creatorType, name: line };
+  });
+}
+
+/** Copy what the user typed in the form into an item. */
+function applyForm(item, creatorTypes) {
+  const out = JSON.parse(JSON.stringify(item));
+  if ('title' in out) out.title = $('#f-title').value.trim();
+  if ('date' in out) out.date = $('#f-date').value.trim();
+  const cf = containerField(out);
+  if (cf) out[cf[0]] = $('#f-container').value.trim();
+  out.creators = textToCreators($('#f-creators').value, item.creators, creatorTypes);
+  return out;
+}
+
+function fillForm(item) {
+  $('#f-title').value = (item.title || '').replace(/<[^>]+>/g, '');
+  $('#f-date').value = item.date || '';
+  $('#f-creators').value = creatorsToText(item.creators);
+  $('#f-creators').rows = Math.min(5, Math.max(2, (item.creators || []).length));
+  const cf = containerField(item);
+  $('#f-container-wrap').hidden = !cf;
+  if (cf) {
+    $('#f-container-name').textContent = cf[1];
+    $('#f-container').value = item[cf[0]] || '';
+  }
+}
+
+function renderOtherFields(item) {
+  const skip = new Set(['itemType', 'title', 'creators', 'date', 'url', 'accessDate', 'tags', 'collections', 'relations', 'shortTitle', 'language']);
+  const cf = containerField(item);
+  if (cf) skip.add(cf[0]);
+  const box = $('#other-fields');
+  box.innerHTML = '';
+  for (const [k, v] of Object.entries(item)) {
+    if (skip.has(k) || typeof v !== 'string' || !v.trim()) continue;
+    const label = FIELD_LABELS[k] || k.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
+    const value = v.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
+    const row = document.createElement('div');
+    const b = document.createElement('b');
+    b.textContent = `${label}: `;
+    row.append(b, value.length > 110 ? value.slice(0, 110) + '…' : value);
+    box.appendChild(row);
+  }
+}
+
+function renderPreview(data, { keepForm = false } = {}) {
+  const { item, itemType, duplicates, why } = data;
+  const select = $('#item-type');
+  if (![...select.options].some((o) => o.value === itemType)) select.add(new Option(itemType, itemType));
+  select.value = itemType;
+  $('#type-why').textContent = why ? `(${why})` : '';
+  if (!keepForm) fillForm(item);
+  else {
+    // Keep what the user typed, but show the container box for the new type.
+    const cf = containerField(item);
+    $('#f-container-wrap').hidden = !cf;
+    if (cf) $('#f-container-name').textContent = cf[1];
+  }
+  renderOtherFields(item);
 
   const dupList = $('#dup-list');
   dupList.innerHTML = '';
@@ -196,11 +315,35 @@ function renderPreview({ item, itemType, duplicates }) {
   save.disabled = false;
   save.textContent = duplicates?.length ? 'Save anyway (duplicate)' : 'Save to Zotero';
 
+  $('#use-page-data').hidden = !(pageRecord && data.id);
+
   // Only offer to attach the page link if it is not just the DOI link itself.
   const pageIsDoiLink = /^https?:\/\/(dx\.)?doi\.org\//i.test(target?.url || '');
-  $('#attach-page').closest('label').hidden = !target?.url || pageIsDoiLink || target?.linkOnly;
+  $('#attach-page').closest('label').hidden = !target?.url || pageIsDoiLink || target?.linkOnly || !data.id;
   $('#doi-preview').hidden = false;
   loadCollections();
+}
+
+async function changeType(itemType) {
+  if (!lookup) return;
+  const typed = applyForm(lookup.item, lookup.creatorTypes);
+  const resp = await chrome.runtime.sendMessage({ type: 'buildItem', csl: lookup.csl, itemType, opts: lookup.opts });
+  if (!resp?.ok) {
+    setStatus(resp?.error || 'Could not change the type', 'error');
+    $('#item-type').value = lookup.itemType;
+    return;
+  }
+  const { item, creatorTypes } = resp.data;
+  // Keep the user's edits; map creators to the new type's main role.
+  if ('title' in item) item.title = typed.title;
+  if ('date' in item) item.date = typed.date;
+  const oldCf = containerField(lookup.item);
+  const newCf = containerField(item);
+  if (newCf && oldCf) item[newCf[0]] = typed[oldCf[0]] || item[newCf[0]];
+  item.creators = textToCreators($('#f-creators').value, [], creatorTypes);
+  lookup = { ...lookup, item, itemType: resp.data.itemType, creatorTypes, why: 'you chose it' };
+  renderPreview(lookup, { keepForm: true });
+  if (newCf) $('#f-container').value = item[newCf[0]] || '';
 }
 
 async function loadCollections() {
@@ -209,12 +352,7 @@ async function loadCollections() {
   const resp = await chrome.runtime.sendMessage({ type: 'listCollections' });
   if (!resp?.ok) return;
   const select = $('#collection');
-  for (const c of resp.data) {
-    const opt = document.createElement('option');
-    opt.value = c.key;
-    opt.textContent = c.path;
-    select.appendChild(opt);
-  }
+  for (const c of resp.data) select.add(new Option(c.path, c.key));
   try {
     const { lastCollection } = await chrome.storage.local.get('lastCollection');
     if (lastCollection && resp.data.some((c) => c.key === lastCollection)) select.value = lastCollection;
@@ -223,6 +361,12 @@ async function loadCollections() {
 
 async function saveNewItem() {
   if (!lookup) return;
+  const item = applyForm(lookup.item, lookup.creatorTypes);
+  if ('title' in item && !item.title) {
+    setStatus('Please enter a title.', 'error');
+    $('#f-title').focus();
+    return;
+  }
   const save = $('#doi-save');
   save.disabled = true;
   setStatus('Saving new item…');
@@ -235,7 +379,7 @@ async function saveNewItem() {
   } catch { /* not important */ }
   const resp = await chrome.runtime.sendMessage({
     type: 'saveItem',
-    item: lookup.item,
+    item,
     collectionKey,
     tags,
     attach: wantAttach ? { url: target.url, title: target.title || target.url } : null
@@ -249,7 +393,7 @@ async function saveNewItem() {
     setStatus(`Item saved, but the page link was not attached: ${resp.data.attachError}`, 'error');
     return;
   }
-  setStatus(`Saved "${(lookup.item.title || '').replace(/<[^>]+>/g, '')}"`, 'success');
+  setStatus(`Saved "${(item.title || '').replace(/<[^>]+>/g, '')}"`, 'success');
   setTimeout(() => window.close(), 1500);
 }
 
