@@ -99,8 +99,25 @@ async function init() {
     if (lookup) $('#ai-row').hidden = $('#ai-peek').hidden = !(aiReady && lookup.aiContext);
   }).catch(() => {});
 
+  // Keep unsaved work: save a draft whenever you change something in the form.
+  $('#doi-preview').addEventListener('input', markDirty);
+  $('#doi-preview').addEventListener('change', markDirty);
+  $('#start-over').addEventListener('click', startOver);
+  // A field you type in is labelled as yours.
+  for (const k of ['title', 'creators', 'date', 'container']) {
+    $(`#f-${k}`).addEventListener('input', () => {
+      const el = $(`#src-${k}`);
+      el.textContent = '· edited by you';
+      el.className = 'src';
+      el.title = '';
+    });
+  }
+
   doSearch('');
-  autoDetect();
+  cleanOldDrafts();
+  const draft = await loadDraft();
+  if (draft) restoreDraft(draft);
+  else autoDetect();
 }
 
 // ---------- Reading the page ----------
@@ -478,29 +495,162 @@ async function fillWithAi() {
     filled.push($('#f-container-name').textContent.toLowerCase());
   }
   // A different item type is only suggested, never applied by itself.
-  const typeBox = $('#ai-type');
-  typeBox.hidden = true;
-  typeBox.innerHTML = '';
-  if (accepted.itemType && accepted.itemType.value !== lookup.itemType) {
-    const label = [...$('#item-type').options].find((o) => o.value === accepted.itemType.value)?.textContent || accepted.itemType.value;
-    typeBox.append(`AI suggests the type "${label}" (${accepted.itemType.reason}). `);
-    const use = document.createElement('button');
-    use.type = 'button';
-    use.className = 'linkish';
-    use.textContent = 'Use it';
-    use.addEventListener('click', () => {
-      typeBox.hidden = true;
-      $('#item-type').value = accepted.itemType.value;
-      changeType(accepted.itemType.value);
-    });
-    typeBox.append(use);
-    typeBox.hidden = false;
-  }
+  lookup.aiTypeSuggestion = accepted.itemType && accepted.itemType.value !== lookup.itemType ? accepted.itemType : null;
+  renderTypeSuggestion(lookup.aiTypeSuggestion);
   const dropped = rejected.length ? ` ${rejected.length} answer(s) were dropped because their quote was not on the page.` : '';
   note.className = 'hint';
   note.textContent = filled.length
     ? `${provider} filled: ${filled.join(', ')}. Hover a purple label to see the quote.${dropped}`
     : `${provider} found nothing new for the empty or doubtful fields.${dropped}`;
+  markDirty();
+}
+
+function renderTypeSuggestion(sugg) {
+  const typeBox = $('#ai-type');
+  typeBox.hidden = true;
+  typeBox.replaceChildren();
+  if (!sugg) return;
+  const label = [...$('#item-type').options].find((o) => o.value === sugg.value)?.textContent || sugg.value;
+  typeBox.append(`AI suggests the type "${label}" (${sugg.reason}). `);
+  const use = document.createElement('button');
+  use.type = 'button';
+  use.className = 'linkish';
+  use.textContent = 'Use it';
+  use.addEventListener('click', () => {
+    typeBox.hidden = true;
+    if (lookup) lookup.aiTypeSuggestion = null;
+    $('#item-type').value = sugg.value;
+    changeType(sugg.value);
+  });
+  typeBox.append(use);
+  typeBox.hidden = false;
+}
+
+// ---------- Drafts: keep unsaved work when the popup closes ----------
+// Stored in chrome.storage.local (this computer only), one per page address.
+// Deleted when you save, or after 3 days.
+
+const DRAFT_DAYS = 3;
+const MAX_DRAFTS = 40;
+let dirty = false;
+
+const draftKey = () => (target?.url ? `draft:${target.url}` : null);
+
+function markDirty() {
+  if (!lookup) return;
+  dirty = true;
+  saveDraft();
+}
+
+function saveDraft() {
+  const key = draftKey();
+  if (!key || !lookup || !dirty) return;
+  const marks = {};
+  for (const k of ['title', 'creators', 'date', 'container']) {
+    const el = $(`#src-${k}`);
+    marks[k] = { text: el.textContent, cls: el.className, tip: el.title };
+  }
+  const draft = {
+    savedAt: Date.now(),
+    lookup: { ...lookup, duplicates: (lookup.duplicates || []).map((d) => ({ key: d.key, data: { title: d.data?.title } })) },
+    form: {
+      title: $('#f-title').value, creators: $('#f-creators').value, date: $('#f-date').value,
+      container: $('#f-container').value, tags: $('#tags').value, collection: $('#collection').value,
+      attach: $('#attach-page').checked, query: $('#doi').value
+    },
+    marks,
+    aiNote: { text: $('#ai-note').textContent, cls: $('#ai-note').className },
+    hint: $('#doi-source').textContent
+  };
+  chrome.storage.local.set({ [key]: draft }).catch(() => {});
+}
+
+async function loadDraft() {
+  const key = draftKey();
+  if (!key) return null;
+  try {
+    const draft = (await chrome.storage.local.get(key))[key];
+    if (!draft?.lookup) return null;
+    if (Date.now() - draft.savedAt > DRAFT_DAYS * 864e5) {
+      await chrome.storage.local.remove(key);
+      return null;
+    }
+    return draft;
+  } catch {
+    return null;
+  }
+}
+
+async function clearDraft() {
+  dirty = false;
+  const key = draftKey();
+  if (key) await chrome.storage.local.remove(key).catch(() => {});
+}
+
+/** Remove drafts older than 3 days, and the oldest ones if there are too many. */
+async function cleanOldDrafts() {
+  try {
+    const all = await chrome.storage.local.get(null);
+    const drafts = Object.entries(all).filter(([k]) => k.startsWith('draft:')).sort((a, b) => b[1].savedAt - a[1].savedAt);
+    const old = drafts.filter(([, d], i) => i >= MAX_DRAFTS || Date.now() - d.savedAt > DRAFT_DAYS * 864e5).map(([k]) => k);
+    if (old.length) await chrome.storage.local.remove(old);
+  } catch { /* not important */ }
+}
+
+function timeAgo(ms) {
+  const min = Math.round((Date.now() - ms) / 60000);
+  if (min < 1) return 'less than a minute ago';
+  if (min < 60) return `${min} minute${min === 1 ? '' : 's'} ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h} hour${h === 1 ? '' : 's'} ago`;
+  const d = Math.round(h / 24);
+  return `${d} day${d === 1 ? '' : 's'} ago`;
+}
+
+function restoreDraft(draft) {
+  lookup = draft.lookup;
+  dirty = true;
+  renderPreview(lookup);
+  const f = draft.form;
+  $('#f-title').value = f.title;
+  $('#f-creators').value = f.creators;
+  $('#f-creators').rows = Math.min(5, Math.max(2, f.creators.split('\n').length));
+  $('#f-date').value = f.date;
+  $('#f-container').value = f.container;
+  $('#tags').value = f.tags;
+  $('#attach-page').checked = f.attach;
+  $('#doi').value = f.query || '';
+  for (const [k, m] of Object.entries(draft.marks || {})) {
+    const el = $(`#src-${k}`);
+    el.textContent = m.text;
+    el.className = m.cls;
+    el.title = m.tip || '';
+  }
+  $('#ai-note').textContent = draft.aiNote?.text || '';
+  $('#ai-note').className = draft.aiNote?.cls || 'hint';
+  renderTypeSuggestion(lookup.aiTypeSuggestion);
+  loadCollections().then(() => {
+    if (f.collection !== undefined && [...$('#collection').options].some((o) => o.value === f.collection)) $('#collection').value = f.collection;
+  });
+  hint(`Restored your unsaved work from ${timeAgo(draft.savedAt)}.`);
+  $('#start-over').hidden = false;
+  // Read the page again quietly, so "Use this page's own data" and the AI excerpt size still work.
+  scanTarget().then(() => {
+    $('#use-page-data').hidden = !(pageRecord && lookup?.id);
+  });
+}
+
+async function startOver() {
+  await clearDraft();
+  lookup = null;
+  $('#start-over').hidden = true;
+  $('#doi-preview').hidden = true;
+  $('#matches').hidden = true;
+  $('#doi').value = '';
+  $('#tags').value = '';
+  renderTypeSuggestion(null);
+  hint('Starting over…');
+  autoDetect();
 }
 
 async function changeType(itemType) {
@@ -523,10 +673,16 @@ async function changeType(itemType) {
   lookup = { ...lookup, item, itemType: resp.data.itemType, creatorTypes, why: 'you chose it' };
   renderPreview(lookup, { keepForm: true });
   if (newCf) $('#f-container').value = item[newCf[0]] || '';
+  markDirty();
 }
 
-async function loadCollections() {
-  if (collectionsLoaded) return;
+let collectionsPromise = null;
+function loadCollections() {
+  collectionsPromise ||= fetchCollections();
+  return collectionsPromise;
+}
+
+async function fetchCollections() {
   collectionsLoaded = true;
   const resp = await chrome.runtime.sendMessage({ type: 'listCollections' });
   if (!resp?.ok) return;
@@ -569,9 +725,11 @@ async function saveNewItem() {
     return;
   }
   if (resp.data.attachError) {
+    await clearDraft();
     setStatus(`Item saved, but the page link was not attached: ${resp.data.attachError}`, 'error');
     return;
   }
+  await clearDraft();
   setStatus(`Saved "${(item.title || '').replace(/<[^>]+>/g, '')}"`, 'success');
   setTimeout(() => window.close(), 1500);
 }
@@ -646,6 +804,7 @@ async function attach(item) {
     setStatus(resp?.error || 'Failed', 'error');
     return;
   }
+  await clearDraft();
   setStatus(`Attached to "${item.data?.title || item.key}"`, 'success');
   setTimeout(() => window.close(), 1200);
 }

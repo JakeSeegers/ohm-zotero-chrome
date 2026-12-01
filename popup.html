@@ -21,7 +21,8 @@
       <input id="doi" type="text" placeholder="DOI, ISBN, PubMed ID, arXiv ID, or a title" spellcheck="false" />
       <button id="doi-lookup" type="submit">Look up</button>
     </form>
-    <div id="doi-source" class="hint"></div>
+    <div class="hint-row"><span id="doi-source" class="hint"></span>
+      <button id="start-over" class="linkish" type="button" hidden>Start over</button></div>
     <ul id="matches" class="matches" hidden></ul>
     <div id="doi-preview" class="preview" hidden>
       <div class="type-row">

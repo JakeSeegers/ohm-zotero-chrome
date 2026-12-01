@@ -20,13 +20,22 @@ function readForm() {
 }
 
 async function save() {
-  const cfg = readForm();
-  if (!/^\d+$/.test(cfg.libraryId)) {
-    setStatus('Library ID must be numeric.', 'error');
+  let cfg = readForm();
+  if (!cfg.apiKey) {
+    setStatus('Paste your Zotero API key first.', 'error');
     return;
   }
+  let found = false;
+  if (!/^\d+$/.test(cfg.libraryId)) {
+    // No library ID yet: ask Zotero for it instead of making you look it up.
+    found = await findLibraries();
+    if (!found) return; // findLibraries already shows what went wrong
+    cfg = readForm();
+  }
   await chrome.storage.sync.set(cfg);
-  setStatus('Saved.', 'success');
+  setStatus(found
+    ? `Saved. Your library was found from the key (${cfg.libraryType === 'group' ? 'group' : 'user'} ${cfg.libraryId}). To use another library, choose it above and click Save again.`
+    : 'Saved.', 'success');
 }
 
 async function test() {
@@ -60,7 +69,7 @@ async function findLibraries() {
   const apiKey = document.getElementById('apiKey').value.trim();
   if (!apiKey) {
     setStatus('Paste your Zotero API key first.', 'error');
-    return;
+    return false;
   }
   setStatus('Asking Zotero about this key…');
   const headers = { 'Zotero-API-Key': apiKey, 'Zotero-API-Version': '3' };
@@ -68,14 +77,14 @@ async function findLibraries() {
   try {
     const res = await fetch('https://api.zotero.org/keys/current', { headers });
     if (res.status === 403 || res.status === 404) {
-      setStatus('Zotero did not accept this key. Check that you copied all of it.', 'error');
-      return;
+      setStatus('Zotero did not accept this key. Check that you copied all of it (it is 24 letters and numbers).', 'error');
+      return false;
     }
     if (!res.ok) throw new Error(`Zotero API ${res.status}`);
     key = await res.json();
   } catch (e) {
     setStatus('Could not reach Zotero: ' + (e?.message || e), 'error');
-    return;
+    return false;
   }
   const access = key.access || {};
   const libs = [];
@@ -95,7 +104,7 @@ async function findLibraries() {
   }
   if (!libs.length) {
     setStatus('This key has no library access. Edit the key on zotero.org and tick "Allow library access".', 'error');
-    return;
+    return false;
   }
   const pick = document.getElementById('lib-pick');
   pick.replaceChildren();
@@ -110,6 +119,7 @@ async function findLibraries() {
     ? `Found ${libs.length} librar${libs.length === 1 ? 'y' : 'ies'}. Choose one, then click Save.`
     : 'This key is read only, so the extension cannot save items. Edit the key on zotero.org and tick "Allow write access".',
   writable ? 'success' : 'error');
+  return writable > 0;
 }
 
 function applyPick() {
