@@ -1,9 +1,11 @@
-import { detectDoisInPage, doiFromUrl, pickDoi } from './lib/doi.js';
+import { scanPage } from './lib/page.js';
+import { identify, pickBestId } from './lib/ids.js';
 
 const $ = (sel) => document.querySelector(sel);
 
 let target = null;   // { url, title, note, tabId, linkOnly }
-let lookup = null;   // result of the last DOI lookup
+let lookup = null;   // result of the last identifier lookup
+let collectionsLoaded = false;
 
 async function init() {
   const params = new URLSearchParams(location.search);
@@ -30,7 +32,7 @@ async function init() {
   $('#open-options').addEventListener('click', () => chrome.runtime.openOptionsPage());
   $('#doi-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    doLookup($('#doi').value, 'typed by you');
+    doLookup({ query: $('#doi').value }, 'you typed it');
   });
   $('#doi-save').addEventListener('click', saveNewItem);
 
@@ -48,54 +50,115 @@ async function init() {
   });
 
   doSearch('');
-  const found = await detectDoi();
-  if (found) {
-    $('#doi').value = found.doi;
-    doLookup(found.doi, found.source);
-  } else {
-    $('#doi-source').textContent = 'No DOI found on this page. You can paste one above.';
-    $('#doi').focus();
-  }
+  autoDetect();
 }
 
-// ---------- DOI: find, look up, save ----------
+// ---------- Identifiers: find, look up, save ----------
 
-async function detectDoi() {
-  if (!target) return null;
-  if (target.linkOnly) {
-    const doi = doiFromUrl(target.url);
-    return doi ? { doi, source: 'the link' } : null;
-  }
+const ID_NAMES = { doi: 'DOI', arxiv: 'arXiv ID', pmid: 'PubMed ID', pmcid: 'PMCID', isbn: 'ISBN' };
+
+function hint(text) {
+  $('#doi-source').textContent = text;
+}
+
+/** Find the best identifier on the page, and the page's own title/authors/year. */
+async function scanTarget() {
+  if (!target) return {};
+  const fromUrl = () => {
+    const id = identify(target.url);
+    return id && id.kind !== 'title' ? { ...id, source: target.linkOnly ? 'the link' : 'page URL' } : null;
+  };
+  if (target.linkOnly) return { id: fromUrl() };
   if (target.tabId != null) {
     try {
-      const [res] = await chrome.scripting.executeScript({
-        target: { tabId: target.tabId },
-        func: detectDoisInPage
-      });
-      const picked = pickDoi(res?.result);
-      if (picked) return picked;
+      const [res] = await chrome.scripting.executeScript({ target: { tabId: target.tabId }, func: scanPage });
+      const scan = res?.result || {};
+      return { id: pickBestId(scan.ids) || fromUrl(), meta: scan.meta };
     } catch {
-      // Pages like chrome:// or the PDF viewer cannot be scripted. Fall back to the URL.
+      // Pages like chrome:// or the PDF viewer cannot be scripted. Use the URL only.
     }
   }
-  const doi = doiFromUrl(target.url);
-  return doi ? { doi, source: 'page URL' } : null;
+  return { id: fromUrl() };
 }
 
-async function doLookup(rawDoi, source) {
+async function autoDetect() {
+  const { id, meta } = await scanTarget();
+  if (id) {
+    $('#doi').value = id.value;
+    doLookup({ id }, `${ID_NAMES[id.kind]} found in ${id.source}`);
+    return;
+  }
+  if (meta?.title) {
+    hint('No ID on this page. Searching Crossref by the page title…');
+    const resp = await chrome.runtime.sendMessage({ type: 'titleSearch', meta });
+    if (!resp?.ok) {
+      hint(resp?.error || 'Title search failed.');
+      return;
+    }
+    renderMatches(resp.data, 'No ID on this page.');
+    return;
+  }
+  hint('No ID found on this page. Type a DOI, ISBN, PubMed ID, arXiv ID or a title above.');
+  $('#doi').focus();
+}
+
+async function doLookup(params, sourceText) {
   $('#doi-preview').hidden = true;
+  $('#matches').hidden = true;
   lookup = null;
-  if (!rawDoi.trim()) return;
-  $('#doi-source').textContent = `Looking up DOI (found in ${source})…`;
-  const resp = await chrome.runtime.sendMessage({ type: 'lookupDoi', doi: rawDoi, pageUrl: target?.url });
+  if (params.query !== undefined && !params.query.trim()) return;
+  hint(`Looking up… (${sourceText})`);
+  const resp = await chrome.runtime.sendMessage({ type: 'lookup', ...params, pageUrl: target?.url });
   if (!resp?.ok) {
-    $('#doi-source').textContent = resp?.error || 'DOI lookup failed';
+    hint(resp?.error || 'Lookup failed');
+    return;
+  }
+  if (resp.data.kind === 'matches') {
+    renderMatches(resp.data.matches, 'Title search.');
     return;
   }
   lookup = resp.data;
-  $('#doi').value = lookup.doi;
-  $('#doi-source').textContent = `DOI found in ${source}. Data from the official DOI record.`;
+  $('#doi').value = lookup.id.value;
+  hint(`${capitalize(sourceText)}. Data from ${lookup.from}.`);
   renderPreview(lookup);
+}
+
+function capitalize(s) {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function renderMatches(matches, lead) {
+  const ul = $('#matches');
+  ul.innerHTML = '';
+  if (!matches?.length) {
+    ul.hidden = true;
+    hint(`${lead} No good match was found in Crossref. Try a DOI, an ISBN, or a shorter title.`);
+    return;
+  }
+  hint(`${lead} Matches from Crossref by title. Check that it is the right work, then click it:`);
+  for (const m of matches) {
+    const li = document.createElement('li');
+    li.title = m.reasons.join(', ');
+    const top = document.createElement('div');
+    const badge = document.createElement('span');
+    badge.className = `match-level ${m.level}`;
+    badge.textContent = m.level === 'strong' ? 'Strong match' : 'Possible match';
+    const title = document.createElement('span');
+    title.className = 'match-title';
+    title.textContent = m.title.replace(/<[^>]+>/g, '');
+    top.append(badge, title);
+    const meta = document.createElement('div');
+    meta.className = 'match-meta';
+    const authors = m.authors.length > 3 ? `${m.authors.slice(0, 3).join(', ')} et al.` : m.authors.join(', ');
+    meta.textContent = [authors, m.year, m.container, m.reasons.join(', ')].filter(Boolean).join(' · ');
+    li.append(top, meta);
+    li.addEventListener('click', () => {
+      $('#doi').value = m.doi;
+      doLookup({ id: { kind: 'doi', value: m.doi } }, 'Crossref title match');
+    });
+    ul.appendChild(li);
+  }
+  ul.hidden = false;
 }
 
 function formatCreators(creators) {
@@ -137,6 +200,25 @@ function renderPreview({ item, itemType, duplicates }) {
   const pageIsDoiLink = /^https?:\/\/(dx\.)?doi\.org\//i.test(target?.url || '');
   $('#attach-page').closest('label').hidden = !target?.url || pageIsDoiLink || target?.linkOnly;
   $('#doi-preview').hidden = false;
+  loadCollections();
+}
+
+async function loadCollections() {
+  if (collectionsLoaded) return;
+  collectionsLoaded = true;
+  const resp = await chrome.runtime.sendMessage({ type: 'listCollections' });
+  if (!resp?.ok) return;
+  const select = $('#collection');
+  for (const c of resp.data) {
+    const opt = document.createElement('option');
+    opt.value = c.key;
+    opt.textContent = c.path;
+    select.appendChild(opt);
+  }
+  try {
+    const { lastCollection } = await chrome.storage.local.get('lastCollection');
+    if (lastCollection && resp.data.some((c) => c.key === lastCollection)) select.value = lastCollection;
+  } catch { /* no saved choice */ }
 }
 
 async function saveNewItem() {
@@ -146,9 +228,16 @@ async function saveNewItem() {
   setStatus('Saving new item…');
   const attachBox = $('#attach-page');
   const wantAttach = attachBox.checked && !attachBox.closest('label').hidden;
+  const collectionKey = $('#collection').value;
+  const tags = $('#tags').value.split(',').map((t) => t.trim()).filter(Boolean);
+  try {
+    await chrome.storage.local.set({ lastCollection: collectionKey });
+  } catch { /* not important */ }
   const resp = await chrome.runtime.sendMessage({
     type: 'saveItem',
     item: lookup.item,
+    collectionKey,
+    tags,
     attach: wantAttach ? { url: target.url, title: target.title || target.url } : null
   });
   if (!resp?.ok) {

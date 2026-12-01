@@ -16,12 +16,13 @@
   </header>
 
   <section class="panel" id="doi-panel">
-    <div class="section-label">Save as new item (from DOI)</div>
+    <div class="section-label">Save as new item</div>
     <form id="doi-form" class="doi-row">
-      <input id="doi" type="text" placeholder="DOI, e.g. 10.1038/nature12373" spellcheck="false" />
+      <input id="doi" type="text" placeholder="DOI, ISBN, PubMed ID, arXiv ID, or a title" spellcheck="false" />
       <button id="doi-lookup" type="submit">Look up</button>
     </form>
     <div id="doi-source" class="hint"></div>
+    <ul id="matches" class="matches" hidden></ul>
     <div id="doi-preview" class="preview" hidden>
       <div class="preview-type" id="preview-type"></div>
       <div class="preview-title" id="preview-title"></div>
@@ -30,6 +31,14 @@
         <div>Already in your library:</div>
         <ul id="dup-list"></ul>
         <div class="hint">Click one to attach this page to it instead.</div>
+      </div>
+      <div class="save-opts">
+        <label>Collection
+          <select id="collection"><option value="">(none)</option></select>
+        </label>
+        <label>Tags
+          <input id="tags" type="text" placeholder="comma, separated" />
+        </label>
       </div>
       <label class="check"><input id="attach-page" type="checkbox" checked /> Also attach this page's link</label>
       <button id="doi-save" class="primary" type="button">Save to Zotero</button>
