@@ -1,0 +1,12 @@
+{
+  "name": "zotero-link-attacher-vendor",
+  "private": true,
+  "description": "Pinned sources for lib/vendor/anthropic.mjs. Rebuild with scripts/build-vendor.sh.",
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.16.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

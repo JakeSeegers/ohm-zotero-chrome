@@ -1,6 +1,15 @@
 import { searchItems, attachLink, getItemSchema, findDuplicates, createItem, listCollections } from './lib/zotero.js';
 import { fetchCsl, enrichFromCrossref, zoteroTypeFor, cslToZotero } from './lib/doi.js';
 import { identify, normalizeId, idToDoi } from './lib/ids.js';
+import { extractCitation, listOllamaModels, getAiSettings } from './lib/ai.js';
+import { verifyExtraction } from './lib/ai-verify.js';
+
+/** Ask the AI about an excerpt, then keep only answers whose quotes check out. */
+async function aiFill({ context }) {
+  const { extraction, model, provider } = await extractCitation(context);
+  const { accepted, rejected } = verifyExtraction(extraction, context);
+  return { accepted, rejected, model, provider };
+}
 import { fetchPubmed, pmidForPmcid, pmidForDoi, fetchIsbn, searchCrossrefByTitle } from './lib/sources.js';
 
 const ID_NAMES = { doi: 'DOI', arxiv: 'arXiv ID', pmid: 'PubMed ID', pmcid: 'PMCID', isbn: 'ISBN' };
@@ -179,6 +188,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         sendResponse({ ok: true, data: await pageItem(msg) });
       } else if (msg?.type === 'buildItem') {
         sendResponse({ ok: true, data: await buildItem(msg.csl, msg.itemType, msg.opts) });
+      } else if (msg?.type === 'aiFill') {
+        sendResponse({ ok: true, data: await aiFill(msg) });
+      } else if (msg?.type === 'aiStatus') {
+        const s = await getAiSettings();
+        sendResponse({ ok: true, data: { provider: s.aiProvider, ready: s.aiProvider === 'claude' ? !!s.claudeApiKey : s.aiProvider === 'ollama' ? !!s.ollamaModel : false } });
+      } else if (msg?.type === 'ollamaModels') {
+        sendResponse({ ok: true, data: await listOllamaModels(msg.url) });
       } else if (msg?.type === 'titleSearch') {
         sendResponse({ ok: true, data: await searchCrossrefByTitle(msg.meta) });
       } else if (msg?.type === 'listCollections') {

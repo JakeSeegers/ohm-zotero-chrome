@@ -42,6 +42,10 @@
     .status.error { background: #fdecea; color: #b00020; }
     a { color: #2563eb; }
     code { background: #f3f3f3; padding: 1px 4px; border-radius: 3px; font-size: 12px; }
+    h2 { font-size: 16px; margin-top: 32px; padding-top: 16px; border-top: 1px solid #ddd; }
+    .box { border-left: 3px solid #dbe4f5; padding-left: 12px; margin-top: 8px; }
+    details summary { cursor: pointer; color: #2563eb; }
+    [hidden] { display: none !important; }
   </style>
 </head>
 <body>
@@ -72,6 +76,55 @@
   </div>
   <div id="status"></div>
 
-  <script src="options.js"></script>
+  <h2>AI helper (optional)</h2>
+  <p>The AI fills empty or doubtful fields when you click <b>Fill gaps with AI</b> in the popup. It gets only a short excerpt of the page (about 6,000 characters).
+     Every answer must quote the page, and answers whose quote is not on the page are dropped. You still check everything before saving.</p>
+
+  <label>AI provider
+    <select id="aiProvider">
+      <option value="off">Off</option>
+      <option value="claude">Claude (Anthropic API)</option>
+      <option value="ollama">Ollama (on this computer)</option>
+    </select>
+  </label>
+
+  <div id="claude-box" class="box" hidden>
+    <label>Claude API key
+      <input id="claudeApiKey" type="password" placeholder="sk-ant-..." autocomplete="off" />
+    </label>
+    <div class="help">Create one at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>. This is separate from a Claude.ai subscription and is billed per use.
+      The key is stored only in this browser on this computer (not synced), and page excerpts are sent to Anthropic when you use the AI.</div>
+    <label>Claude model
+      <input id="claudeModel" type="text" placeholder="claude-opus-5-5" />
+    </label>
+    <div class="help">Default: <code>claude-opus-5-5</code>. You can enter another model name, for example a cheaper Haiku or Sonnet model.</div>
+  </div>
+
+  <div id="ollama-box" class="box" hidden>
+    <label>Ollama address
+      <input id="ollamaUrl" type="text" placeholder="http://localhost:11434" />
+    </label>
+    <label>Ollama model
+      <div class="row"><select id="ollamaModel"><option value="">(click “Find my models”)</option></select>
+      <button id="ollama-models" class="secondary" type="button" style="flex:none">Find my models</button></div>
+    </label>
+    <div class="help">Nothing leaves your computer with Ollama. Bigger models give better answers; very small models often fail the quote check.</div>
+    <details class="help"><summary>If Ollama refuses the extension (error 403)</summary>
+      <p>Ollama only accepts requests from websites and apps it trusts. Tell it to trust Chrome extensions, then restart Ollama:</p>
+      <p><b>Windows:</b> Settings → System → About → Advanced system settings → Environment Variables → New user variable:
+        name <code>OLLAMA_ORIGINS</code>, value <code>chrome-extension://*</code>. Then quit Ollama from the tray and start it again.</p>
+      <p><b>Mac:</b> in Terminal run <code>launchctl setenv OLLAMA_ORIGINS "chrome-extension://*"</code>, then quit and reopen Ollama.</p>
+      <p><b>Linux (systemd):</b> run <code>sudo systemctl edit ollama.service</code>, add <code>[Service]</code> and
+        <code>Environment="OLLAMA_ORIGINS=chrome-extension://*"</code>, then <code>sudo systemctl restart ollama</code>.</p>
+    </details>
+  </div>
+
+  <div class="actions">
+    <button id="ai-save" class="primary" type="button">Save AI settings</button>
+    <button id="ai-test" class="secondary" type="button">Test AI</button>
+  </div>
+  <div id="ai-status"></div>
+
+  <script type="module" src="options.js"></script>
 </body>
 </html>

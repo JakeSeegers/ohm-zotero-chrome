@@ -7,14 +7,8 @@ echo "==> Validating manifest.json"
 node -e "JSON.parse(require('fs').readFileSync('manifest.json'))"
 
 echo "==> Syntax-checking ES modules"
-for f in background.js popup.js lib/*.js; do
+for f in background.js popup.js options.js lib/*.js; do
   node --check --input-type=module < "$f"
-  echo "    ok: $f"
-done
-
-echo "==> Syntax-checking classic scripts"
-for f in options.js; do
-  node --check "$f"
   echo "    ok: $f"
 done
 

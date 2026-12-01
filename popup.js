@@ -2,6 +2,8 @@ import { scanPage } from './lib/page.js';
 import { identify, pickBestId } from './lib/ids.js';
 import { scrapePage, recordToCsl, looksScholarly } from './lib/scrape.js';
 import { fetchPdfBytes, readPdf, findPdfIds, titleOnPage, pdfSearchMeta, pdfToCsl } from './lib/pdf.js';
+import { pageContext, pdfContext } from './lib/ai-verify.js';
+import { splitName } from './lib/sources.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -9,6 +11,10 @@ let target = null;   // { url, title, note, tabId, linkOnly }
 let lookup = null;   // current item being prepared: { item, itemType, creatorTypes, csl, opts, from, duplicates, … }
 let pageRecord = null; // scrapePage() result for this page (if we could read it)
 let collectionsLoaded = false;
+let aiReady = false;
+
+// Sources that are only a guess (shown orange): the AI may replace these.
+const WEAK_SOURCE = /page text|web address|tab title|first heading|biggest text|author page links|site logo|copyright/;
 
 const ID_NAMES = { doi: 'DOI', arxiv: 'arXiv ID', pmid: 'PubMed ID', pmcid: 'PMCID', isbn: 'ISBN' };
 
@@ -86,6 +92,12 @@ async function init() {
       if (first) first.click();
     }
   });
+
+  $('#ai-fill').addEventListener('click', fillWithAi);
+  chrome.runtime.sendMessage({ type: 'aiStatus' }).then((r) => {
+    aiReady = !!r?.data?.ready;
+    if (lookup) $('#ai-row').hidden = !(aiReady && lookup.aiContext);
+  }).catch(() => {});
 
   doSearch('');
   autoDetect();
@@ -192,7 +204,7 @@ async function handlePdf(url, lead) {
   const { csl, itemType, why, sources } = pdfToCsl(pdf, url);
   const resp = await chrome.runtime.sendMessage({ type: 'pageItem', csl, itemType, pageUrl: url });
   if (resp?.ok) {
-    lookup = { ...resp.data, why, sources };
+    lookup = { ...resp.data, why, sources, aiContext: pdfContext(pdf, url) };
     renderPreview(lookup);
   }
   hint(skipped
@@ -216,7 +228,7 @@ async function showPageItem(lead) {
     hint(resp?.error || 'Could not build an item from this page.');
     return;
   }
-  lookup = { ...resp.data, why, sources };
+  lookup = { ...resp.data, why, sources, aiContext: pageContext(pageRecord) };
   hint(`${lead} Citation built from the page's own data. Check it and fix anything wrong before saving.`);
   renderPreview(lookup);
 }
@@ -366,7 +378,7 @@ function renderPreview(data, { keepForm = false } = {}) {
     const el = $(`#src-${k}`);
     const v = data.id ? '' : src[k];
     el.textContent = v ? `· from ${v}` : (data.id ? '' : '· not found');
-    el.className = `src${v ? '' : ' missing'}${/page text|web address|tab title|first heading|biggest text|author page links|site logo|copyright/.test(v || '') ? ' weak' : ''}`;
+    el.className = `src${v ? '' : ' missing'}${WEAK_SOURCE.test(v || '') ? ' weak' : ''}`;
   }
   if (!keepForm) fillForm(item);
   else {
@@ -391,12 +403,97 @@ function renderPreview(data, { keepForm = false } = {}) {
   save.textContent = duplicates?.length ? 'Save anyway (duplicate)' : 'Save to Zotero';
 
   $('#use-page-data').hidden = !(pageRecord && data.id);
+  $('#ai-row').hidden = !(aiReady && data.aiContext);
+  if (!keepForm) {
+    $('#ai-note').textContent = '';
+    $('#ai-type').hidden = true;
+  }
 
   // Only offer to attach the page link if it is not just the DOI link itself.
   const pageIsDoiLink = /^https?:\/\/(dx\.)?doi\.org\//i.test(target?.url || '');
   $('#attach-page').closest('label').hidden = !target?.url || pageIsDoiLink || target?.linkOnly || !data.id;
   $('#doi-preview').hidden = false;
   loadCollections();
+}
+
+// ---------- AI helper ----------
+
+function markAi(key, quote) {
+  const el = $(`#src-${key}`);
+  el.textContent = '· AI suggestion, check it';
+  el.className = 'src ai';
+  el.title = `The AI quoted the page: "${quote}"`;
+}
+
+/** Fill empty or doubtful fields with AI answers that passed the quote check. */
+async function fillWithAi() {
+  if (!lookup?.aiContext) return;
+  const btn = $('#ai-fill');
+  const note = $('#ai-note');
+  btn.disabled = true;
+  note.className = 'hint';
+  note.textContent = 'Asking the AI… (only a short excerpt of the page is sent)';
+  const resp = await chrome.runtime.sendMessage({ type: 'aiFill', context: lookup.aiContext });
+  btn.disabled = false;
+  if (!resp?.ok) {
+    note.className = 'hint error';
+    note.textContent = resp?.error || 'The AI request failed.';
+    return;
+  }
+  const { accepted, rejected, provider } = resp.data;
+  const src = lookup.sources || {};
+  const canFill = (key, inputSel) => !$(inputSel).value.trim() || !src[key] || WEAK_SOURCE.test(src[key]);
+  const filled = [];
+  if (accepted.title && canFill('title', '#f-title')) {
+    $('#f-title').value = accepted.title.value;
+    markAi('title', accepted.title.quote);
+    filled.push('title');
+  }
+  if (accepted.creators && canFill('creators', '#f-creators')) {
+    $('#f-creators').value = accepted.creators.map((c) => {
+      if (c.role === 'organization') return c.name;
+      const n = splitName(c.name);
+      return n?.family ? `${n.family}, ${n.given}` : c.name;
+    }).join('\n');
+    $('#f-creators').rows = Math.min(5, Math.max(2, accepted.creators.length));
+    markAi('creators', accepted.creators.map((c) => c.name).join(', '));
+    filled.push('creators');
+  }
+  if (accepted.date && canFill('date', '#f-date')) {
+    $('#f-date').value = accepted.date.value;
+    markAi('date', accepted.date.quote);
+    filled.push('date');
+  }
+  const where = accepted.container || accepted.publisher;
+  if (where && !$('#f-container-wrap').hidden && canFill('container', '#f-container')) {
+    $('#f-container').value = where.value;
+    markAi('container', where.quote);
+    filled.push($('#f-container-name').textContent.toLowerCase());
+  }
+  // A different item type is only suggested, never applied by itself.
+  const typeBox = $('#ai-type');
+  typeBox.hidden = true;
+  typeBox.innerHTML = '';
+  if (accepted.itemType && accepted.itemType.value !== lookup.itemType) {
+    const label = [...$('#item-type').options].find((o) => o.value === accepted.itemType.value)?.textContent || accepted.itemType.value;
+    typeBox.append(`AI suggests the type "${label}" (${accepted.itemType.reason}). `);
+    const use = document.createElement('button');
+    use.type = 'button';
+    use.className = 'linkish';
+    use.textContent = 'Use it';
+    use.addEventListener('click', () => {
+      typeBox.hidden = true;
+      $('#item-type').value = accepted.itemType.value;
+      changeType(accepted.itemType.value);
+    });
+    typeBox.append(use);
+    typeBox.hidden = false;
+  }
+  const dropped = rejected.length ? ` ${rejected.length} answer(s) were dropped because their quote was not on the page.` : '';
+  note.className = 'hint';
+  note.textContent = filled.length
+    ? `${provider} filled: ${filled.join(', ')}. Hover a purple label to see the quote.${dropped}`
+    : `${provider} found nothing new for the empty or doubtful fields.${dropped}`;
 }
 
 async function changeType(itemType) {

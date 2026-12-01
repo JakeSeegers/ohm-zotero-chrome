@@ -163,3 +163,10 @@ button.linkish { border: none; background: none; color: #2563eb; padding: 0; mar
 .src { font-size: 10px; color: #8a94a6; font-weight: normal; }
 .src.weak { color: #a16207; }
 .src.missing { color: #b00020; }
+.ai-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.ai-btn { border: 1px solid #c4b5fd; background: #f5f3ff; color: #5b21b6; border-radius: 4px; padding: 4px 10px; font-size: 12px; }
+.ai-btn:disabled { opacity: .6; cursor: default; }
+.ai-row .hint { margin: 0; flex: 1; min-width: 160px; }
+.hint.error { color: #b00020; }
+.src.ai { color: #6d28d9; cursor: help; }
+.ai-type { margin-top: 6px; padding: 5px 8px; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 4px; font-size: 11px; color: #4c1d95; }
