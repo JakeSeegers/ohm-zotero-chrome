@@ -1,6 +1,7 @@
 import { scanPage } from './lib/page.js';
 import { identify, pickBestId } from './lib/ids.js';
 import { scrapePage, recordToCsl, looksScholarly } from './lib/scrape.js';
+import { fetchPdfBytes, readPdf, findPdfIds, titleOnPage, pdfSearchMeta, pdfToCsl } from './lib/pdf.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -125,6 +126,14 @@ async function autoDetect() {
     doLookup({ id }, `${ID_NAMES[id.kind]} found in ${id.source}`);
     return;
   }
+  // A PDF open in Chrome's viewer, a tab we cannot read (it may be a PDF), or a PDF embedded in the page.
+  const isPdfTab = pageRecord?.contentType === 'application/pdf';
+  const pdfUrl = isPdfTab || (!pageRecord && target?.url && !target.linkOnly) ? target.url : pageRecord?.embeddedPdf;
+  if (pdfUrl && /^(https?|file):/i.test(pdfUrl)) {
+    if (isPdfTab) pageRecord = null;
+    const done = await handlePdf(pdfUrl, pageRecord ? 'This page shows a PDF.' : '');
+    if (done) return;
+  }
   if (!pageRecord) {
     hint('No ID found, and this page cannot be read. Type a DOI, ISBN, PubMed ID, arXiv ID or a title above.');
     $('#doi').focus();
@@ -137,6 +146,64 @@ async function autoDetect() {
     const resp = await chrome.runtime.sendMessage({ type: 'titleSearch', meta });
     if (resp?.ok && resp.data.length) renderMatches(resp.data, 'This may be a published work.', true);
   }
+}
+
+let pdfjsPromise = null;
+function loadPdfjs() {
+  pdfjsPromise ||= import('./lib/vendor/pdf.min.mjs').then((m) => {
+    m.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL('lib/vendor/pdf.worker.min.mjs');
+    return m;
+  });
+  return pdfjsPromise;
+}
+
+/**
+ * Read a PDF: use an ID from it when we can confirm it belongs to this PDF; otherwise build a
+ * basic item from the PDF and search for its title. Returns false if it is not a readable PDF.
+ */
+async function handlePdf(url, lead) {
+  hint(`${lead} Reading the PDF…`.trim());
+  const bytes = await fetchPdfBytes(url);
+  if (!bytes) return false;
+  let pdf;
+  try {
+    pdf = await readPdf(await loadPdfjs(), bytes);
+  } catch {
+    hint('This PDF could not be read.');
+    return false;
+  }
+  const ids = findPdfIds(pdf);
+  let skipped = 0;
+  for (const id of ids.slice(0, 3)) {
+    hint(`Checking the ${ID_NAMES[id.kind]} found in ${id.source}…`);
+    const resp = await chrome.runtime.sendMessage({ type: 'lookup', id, pageUrl: url });
+    if (!resp?.ok || resp.data.kind !== 'item') continue;
+    // An ID from the text could belong to a work the PDF only cites: check the title is on page 1.
+    if (id.check && !titleOnPage(resp.data.item.title, pdf)) {
+      skipped++;
+      continue;
+    }
+    lookup = resp.data;
+    $('#doi').value = lookup.id.value;
+    hint(`${ID_NAMES[id.kind]} found in ${id.source}${id.check ? ' (its title matches page 1)' : ''}. Data from ${lookup.from}.`);
+    renderPreview(lookup);
+    return true;
+  }
+  const { csl, itemType, why, sources } = pdfToCsl(pdf, url);
+  const resp = await chrome.runtime.sendMessage({ type: 'pageItem', csl, itemType, pageUrl: url });
+  if (resp?.ok) {
+    lookup = { ...resp.data, why, sources };
+    renderPreview(lookup);
+  }
+  hint(skipped
+    ? 'The PDF mentions a DOI, but it belongs to another work, so it was not used. Basic item built from the PDF: check it.'
+    : 'No ID found in the PDF. Basic item built from the PDF: check it.');
+  const meta = pdfSearchMeta(pdf);
+  if (meta.title) {
+    const found = await chrome.runtime.sendMessage({ type: 'titleSearch', meta });
+    if (found?.ok && found.data.length) renderMatches(found.data, 'This may be a published work.', true);
+  }
+  return true;
 }
 
 async function showPageItem(lead) {
@@ -299,7 +366,7 @@ function renderPreview(data, { keepForm = false } = {}) {
     const el = $(`#src-${k}`);
     const v = data.id ? '' : src[k];
     el.textContent = v ? `· from ${v}` : (data.id ? '' : '· not found');
-    el.className = `src${v ? '' : ' missing'}${/page text|web address|tab title|first heading|author page links|site logo|copyright/.test(v || '') ? ' weak' : ''}`;
+    el.className = `src${v ? '' : ' missing'}${/page text|web address|tab title|first heading|biggest text|author page links|site logo|copyright/.test(v || '') ? ' weak' : ''}`;
   }
   if (!keepForm) fillForm(item);
   else {
