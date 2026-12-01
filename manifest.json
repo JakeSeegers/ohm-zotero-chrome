@@ -15,6 +15,7 @@
     "https://doi.org/*",
     "https://*.crossref.org/*",
     "https://*.datacite.org/*",
+    "https://*.crosscite.org/*",
     "https://*.medra.org/*"
   ],
   "background": {

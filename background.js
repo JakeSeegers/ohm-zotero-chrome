@@ -1,10 +1,11 @@
 import { searchItems, attachLink, getItemSchema, findItemsByDoi, createItem } from './lib/zotero.js';
-import { cleanDoi, fetchCsl, zoteroTypeFor, cslToZotero } from './lib/doi.js';
+import { cleanDoi, fetchCsl, enrichFromCrossref, zoteroTypeFor, cslToZotero } from './lib/doi.js';
 
 async function lookupDoi(rawDoi, pageUrl) {
   const doi = cleanDoi(rawDoi);
   if (!doi) throw new Error('That does not look like a DOI (it should start with "10.").');
-  const { doi: foundDoi, csl } = await fetchCsl(doi);
+  const { doi: foundDoi, csl: rawCsl } = await fetchCsl(doi);
+  const csl = await enrichFromCrossref(foundDoi, rawCsl);
   let itemType = zoteroTypeFor(csl);
   let schema;
   try {
