@@ -103,6 +103,10 @@ async function init() {
   $('#doi-preview').addEventListener('input', markDirty);
   $('#doi-preview').addEventListener('change', markDirty);
   $('#start-over').addEventListener('click', startOver);
+  $('#record-link').addEventListener('click', (e) => {
+    e.preventDefault();
+    openRecord($('#record-link').href);
+  });
   // A field you type in is labelled as yours.
   for (const k of ['title', 'creators', 'date', 'container']) {
     $(`#f-${k}`).addEventListener('input', () => {
@@ -252,9 +256,36 @@ async function showPageItem(lead) {
 
 // ---------- Identifier lookups and title matches ----------
 
+/** Web page of an official record, to check it yourself. */
+function recordUrl(id) {
+  if (!id?.value) return '';
+  const v = encodeURIComponent(id.value).replace(/%2F/g, '/');
+  switch (id.kind) {
+    case 'doi': return `https://doi.org/${v}`;
+    case 'isbn': return `https://openlibrary.org/isbn/${v}`;
+    case 'arxiv': return `https://arxiv.org/abs/${v}`;
+    case 'pmid': return `https://pubmed.ncbi.nlm.nih.gov/${v}/`;
+    case 'pmcid': return `https://pmc.ncbi.nlm.nih.gov/articles/${v}/`;
+    default: return '';
+  }
+}
+
+/** Open a record in a new tab. The popup closes, so keep a draft first (matches included). */
+function openRecord(url) {
+  if (!url) return;
+  if (lookup) {
+    dirty = true;
+    saveDraft();
+  }
+  chrome.tabs.create({ url, active: true });
+}
+
+let currentMatches = null; // { matches, lead, heading } shown in the list, kept in drafts
+
 async function doLookup(params, sourceText) {
   $('#doi-preview').hidden = true;
   $('#matches').hidden = true;
+  currentMatches = null;
   lookup = null;
   if (params.query !== undefined && !params.query.trim()) return;
   hint(`Looking up… (${sourceText})`);
@@ -282,6 +313,7 @@ function capitalize(s) {
 function renderMatches(matches, lead, keepHint = false, heading = 'Official records found by title. Click one to use it instead:') {
   const ul = $('#matches');
   ul.innerHTML = '';
+  currentMatches = matches?.length ? { matches, lead, heading } : null;
   if (!matches?.length) {
     ul.hidden = true;
     if (!keepHint) hint(`${lead} No good match was found in Crossref. Try a DOI, an ISBN, or a shorter title.`);
@@ -301,16 +333,26 @@ function renderMatches(matches, lead, keepHint = false, heading = 'Official reco
     const title = document.createElement('span');
     title.className = 'match-title';
     title.textContent = m.title.replace(/<[^>]+>/g, '');
-    top.append(badge, title);
+    const matchId = m.id || (m.isbn ? { kind: 'isbn', value: m.isbn } : { kind: 'doi', value: m.doi });
+    const view = document.createElement('a');
+    view.className = 'view-link';
+    view.href = recordUrl(matchId);
+    view.textContent = 'Open ↗';
+    view.title = 'Open this record in a new tab to check it (your work here is kept)';
+    view.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation(); // only look, do not choose it
+      openRecord(view.href);
+    });
+    top.append(view, badge, title);
     const meta = document.createElement('div');
     meta.className = 'match-meta';
     const authors = m.authors.length > 3 ? `${m.authors.slice(0, 3).join(', ')} et al.` : m.authors.join(', ');
     meta.textContent = [authors, m.year, m.container, m.cited ? `cited ${m.cited}×` : '', m.reasons.join(', ')].filter(Boolean).join(' · ');
     li.append(top, meta);
     li.addEventListener('click', () => {
-      const id = m.id || (m.isbn ? { kind: 'isbn', value: m.isbn } : { kind: 'doi', value: m.doi });
-      $('#doi').value = id.value;
-      doLookup({ id }, m.source || 'Crossref title match');
+      $('#doi').value = matchId.value;
+      doLookup({ id: matchId }, m.source || 'Crossref title match');
     });
     ul.appendChild(li);
   }
@@ -422,6 +464,12 @@ function renderPreview(data, { keepForm = false } = {}) {
   save.textContent = duplicates?.length ? 'Save anyway (duplicate)' : 'Save to Zotero';
 
   $('#use-page-data').hidden = !(pageRecord && data.id);
+  const recLink = $('#record-link');
+  recLink.hidden = !data.id;
+  if (data.id) {
+    recLink.href = recordUrl(data.id);
+    recLink.title = `Open the ${ID_NAMES[data.id.kind] || 'record'} page in a new tab to check it`;
+  }
   $('#ai-row').hidden = !(aiReady && data.aiContext);
   $('#ai-peek').hidden = !(aiReady && data.aiContext);
   if (data.aiContext) {
@@ -612,7 +660,8 @@ function saveDraft() {
     },
     marks,
     aiNote: { text: $('#ai-note').textContent, cls: $('#ai-note').className },
-    hint: $('#doi-source').textContent
+    hint: $('#doi-source').textContent,
+    matches: currentMatches
   };
   chrome.storage.local.set({ [key]: draft }).catch(() => {});
 }
@@ -681,6 +730,7 @@ function restoreDraft(draft) {
   $('#ai-note').textContent = draft.aiNote?.text || '';
   $('#ai-note').className = draft.aiNote?.cls || 'hint';
   renderTypeSuggestion(lookup.aiTypeSuggestion);
+  if (draft.matches) renderMatches(draft.matches.matches, draft.matches.lead, true, draft.matches.heading);
   loadCollections().then(() => {
     if (f.collection !== undefined && [...$('#collection').options].some((o) => o.value === f.collection)) $('#collection').value = f.collection;
   });
@@ -695,6 +745,8 @@ function restoreDraft(draft) {
 async function startOver() {
   await clearDraft();
   lookup = null;
+  currentMatches = null;
+  $('#record-link').hidden = true;
   $('#start-over').hidden = true;
   $('#doi-preview').hidden = true;
   $('#matches').hidden = true;

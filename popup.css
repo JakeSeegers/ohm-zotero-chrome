@@ -178,3 +178,7 @@ button.linkish { border: none; background: none; color: #2563eb; padding: 0; mar
 .hint-row { display: flex; align-items: baseline; gap: 8px; }
 .hint-row .hint { flex: 1; }
 .hint-row .linkish { white-space: nowrap; }
+
+.view-link { font-size: 11px; color: #2563eb; white-space: nowrap; text-decoration: underline; }
+.matches li { position: relative; }
+.matches li .view-link { float: right; margin-left: 8px; }
