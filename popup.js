@@ -3,7 +3,7 @@ import { identify, pickBestId } from './lib/ids.js';
 import { scrapePage, recordToCsl, looksScholarly } from './lib/scrape.js';
 import { fetchPdfBytes, readPdf, findPdfIds, titleOnPage, pdfSearchMeta, pdfToCsl } from './lib/pdf.js';
 import { pageContext, pdfContext } from './lib/ai-verify.js';
-import { splitName } from './lib/sources.js';
+import { splitName, titleSimilarity } from './lib/sources.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -272,13 +272,14 @@ async function doLookup(params, sourceText) {
   $('#doi').value = lookup.id.value;
   hint(`${capitalize(sourceText)}. Data from ${lookup.from}.`);
   renderPreview(lookup);
+  if (dirty) saveDraft(); // you were working on this page: keep the record you chose
 }
 
 function capitalize(s) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-function renderMatches(matches, lead, keepHint = false) {
+function renderMatches(matches, lead, keepHint = false, heading = 'Official records found by title. Click one to use it instead:') {
   const ul = $('#matches');
   ul.innerHTML = '';
   if (!matches?.length) {
@@ -288,7 +289,7 @@ function renderMatches(matches, lead, keepHint = false) {
   }
   const head = document.createElement('li');
   head.className = 'matches-head';
-  head.textContent = `${lead} Official records found by title. Click one to use it instead:`;
+  head.textContent = `${lead} ${heading}`;
   ul.appendChild(head);
   for (const m of matches) {
     const li = document.createElement('li');
@@ -307,8 +308,9 @@ function renderMatches(matches, lead, keepHint = false) {
     meta.textContent = [authors, m.year, m.container, m.cited ? `cited ${m.cited}×` : '', m.reasons.join(', ')].filter(Boolean).join(' · ');
     li.append(top, meta);
     li.addEventListener('click', () => {
-      $('#doi').value = m.doi;
-      doLookup({ id: { kind: 'doi', value: m.doi } }, 'Crossref title match');
+      const id = m.id || (m.isbn ? { kind: 'isbn', value: m.isbn } : { kind: 'doi', value: m.doi });
+      $('#doi').value = id.value;
+      doLookup({ id }, m.source || 'Crossref title match');
     });
     ul.appendChild(li);
   }
@@ -502,6 +504,56 @@ async function fillWithAi() {
   note.textContent = filled.length
     ? `${provider} filled: ${filled.join(', ')}. Hover a purple label to see the quote.${dropped}`
     : `${provider} found nothing new for the empty or doubtful fields.${dropped}`;
+  markDirty();
+  await findOfficialRecord(accepted);
+}
+
+// Types that Crossref and Open Library do not hold.
+const NO_OFFICIAL_SEARCH = new Set(['artwork', 'videoRecording', 'film', 'tvBroadcast', 'radioBroadcast', 'podcast', 'audioRecording', 'forumPost', 'interview', 'letter', 'map', 'computerProgram']);
+const BOOK_TYPES = new Set(['book', 'bookSection']);
+
+/**
+ * After the AI step, use what we now know to look for an official record:
+ * 1. IDs the AI found on the page (only if the record's title matches the form);
+ * 2. otherwise a title search (Crossref; Open Library for books).
+ * Results are offered as matches; nothing changes until you click one.
+ */
+async function findOfficialRecord(accepted) {
+  if (!lookup || lookup.id) return; // already an official record
+  const note = $('#ai-note');
+  const base = note.textContent;
+  const formTitle = $('#f-title').value.trim();
+  const found = [];
+  for (const id of (accepted.ids || []).slice(0, 2)) {
+    note.textContent = `${base} Checking the ${ID_NAMES[id.kind]} the AI found…`;
+    const resp = await chrome.runtime.sendMessage({ type: 'lookup', id, pageUrl: target?.url });
+    if (!resp?.ok || resp.data.kind !== 'item') continue;
+    const it = resp.data.item;
+    const sim = titleSimilarity(it.title, formTitle);
+    if (formTitle && sim < 0.75) continue; // an ID for another work (for example one the page cites)
+    found.push({
+      id, source: `${ID_NAMES[id.kind]} found by the AI on the page`,
+      title: it.title || '', authors: (it.creators || []).map((c) => c.lastName || c.name).filter(Boolean),
+      year: (it.date || '').slice(0, 4), container: it.publicationTitle || it.bookTitle || it.publisher || '',
+      level: 'strong', sim, reasons: [`${ID_NAMES[id.kind]} on the page`, `title ${Math.round(sim * 100)}% same`]
+    });
+  }
+  const type = $('#item-type').value;
+  const suggested = lookup.aiTypeSuggestion?.value;
+  if (!found.length && formTitle && !NO_OFFICIAL_SEARCH.has(type) && !NO_OFFICIAL_SEARCH.has(suggested)) {
+    const authors = $('#f-creators').value.split('\n').map((l) => l.trim()).filter(Boolean);
+    const meta = { title: formTitle, authors, year: ($('#f-date').value.match(/\b(1[5-9]\d\d|20\d\d)\b/) || [])[1] || '' };
+    note.textContent = `${base} Looking for an official record…`;
+    const searches = [chrome.runtime.sendMessage({ type: 'titleSearch', meta })];
+    if (BOOK_TYPES.has(type) || BOOK_TYPES.has(suggested)) searches.push(chrome.runtime.sendMessage({ type: 'bookSearch', meta }));
+    for (const r of await Promise.all(searches)) if (r?.ok) found.push(...r.data);
+  }
+  note.textContent = found.length
+    ? `${base} Found ${found.length} possible official record${found.length === 1 ? '' : 's'}: see the list above the form.`
+    : `${base} No official record was found, so the citation stays as built from the page.`;
+  if (found.length) {
+    renderMatches(found.slice(0, 5), 'Using the AI\'s details:', true, 'official records that may be this work. Click one to use its data instead:');
+  }
   markDirty();
 }
 

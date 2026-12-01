@@ -10,7 +10,7 @@ async function aiFill({ context }) {
   const { accepted, rejected } = verifyExtraction(extraction, context);
   return { accepted, rejected, model, provider };
 }
-import { fetchPubmed, pmidForPmcid, pmidForDoi, fetchIsbn, searchCrossrefByTitle } from './lib/sources.js';
+import { fetchPubmed, pmidForPmcid, pmidForDoi, fetchIsbn, searchCrossrefByTitle, searchOpenLibraryByTitle } from './lib/sources.js';
 
 const ID_NAMES = { doi: 'DOI', arxiv: 'arXiv ID', pmid: 'PubMed ID', pmcid: 'PMCID', isbn: 'ISBN' };
 
@@ -198,6 +198,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         sendResponse({ ok: true, data: await listClaudeModels(key) });
       } else if (msg?.type === 'ollamaModels') {
         sendResponse({ ok: true, data: await listOllamaModels(msg.url) });
+      } else if (msg?.type === 'bookSearch') {
+        sendResponse({ ok: true, data: await searchOpenLibraryByTitle(msg.meta) });
       } else if (msg?.type === 'titleSearch') {
         sendResponse({ ok: true, data: await searchCrossrefByTitle(msg.meta) });
       } else if (msg?.type === 'listCollections') {
