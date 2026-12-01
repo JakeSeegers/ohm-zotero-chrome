@@ -8,17 +8,40 @@
 <body>
   <header>
     <div class="target">
-      <div class="label">Attaching</div>
+      <div class="label">This page</div>
       <div id="target-title" class="title">—</div>
       <div id="target-url" class="url">—</div>
     </div>
     <button id="open-options" type="button" title="Settings">⚙</button>
   </header>
+
+  <section class="panel" id="doi-panel">
+    <div class="section-label">Save as new item (from DOI)</div>
+    <form id="doi-form" class="doi-row">
+      <input id="doi" type="text" placeholder="DOI, e.g. 10.1038/nature12373" spellcheck="false" />
+      <button id="doi-lookup" type="submit">Look up</button>
+    </form>
+    <div id="doi-source" class="hint"></div>
+    <div id="doi-preview" class="preview" hidden>
+      <div class="preview-type" id="preview-type"></div>
+      <div class="preview-title" id="preview-title"></div>
+      <div class="preview-meta" id="preview-meta"></div>
+      <div class="dup" id="dup" hidden>
+        <div>Already in your library:</div>
+        <ul id="dup-list"></ul>
+        <div class="hint">Click one to attach this page to it instead.</div>
+      </div>
+      <label class="check"><input id="attach-page" type="checkbox" checked /> Also attach this page's link</label>
+      <button id="doi-save" class="primary" type="button">Save to Zotero</button>
+    </div>
+  </section>
+
+  <div class="section-label pad">Or attach this page to an existing item</div>
   <div class="search-row">
-    <input id="search" type="search" placeholder="Search items by title / creator / year…" autofocus />
+    <input id="search" type="search" placeholder="Search items by title / creator / year…" />
   </div>
   <ul id="results" class="results"></ul>
   <div id="status" class="status"></div>
-  <script src="popup.js"></script>
+  <script type="module" src="popup.js"></script>
 </body>
 </html>
