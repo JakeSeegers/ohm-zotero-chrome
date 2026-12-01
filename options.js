@@ -276,3 +276,72 @@ $id('ai-test').addEventListener('click', testAi);
 $id('ollama-models').addEventListener('click', findOllamaModels);
 $id('claude-models').addEventListener('click', loadClaudeModels);
 loadAi();
+
+// ---------- Back up / move settings (password-encrypted file) ----------
+
+import { encryptSettings, decryptSettings, SYNC_KEYS, LOCAL_KEYS } from './lib/backup.js';
+
+function backupStatus(text, kind) {
+  const el = document.getElementById('backup-status');
+  el.textContent = text;
+  el.className = 'status ' + (kind || '');
+}
+
+async function exportSettings() {
+  const password = document.getElementById('backup-password').value;
+  const sync = await chrome.storage.sync.get(SYNC_KEYS);
+  const local = await chrome.storage.local.get(LOCAL_KEYS);
+  if (!sync.apiKey && !local.claudeApiKey) {
+    backupStatus('Nothing to export yet: save your Zotero settings first.', 'error');
+    return;
+  }
+  let text;
+  try {
+    text = await encryptSettings({ sync, local }, password);
+  } catch (e) {
+    backupStatus(e.message, 'error');
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'zotero-attacher-settings.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  backupStatus('Exported: zotero-attacher-settings.json is in your Downloads folder. Remember the password.', 'success');
+}
+
+async function importSettings(file) {
+  const password = document.getElementById('backup-password').value;
+  if (!password) {
+    backupStatus('Type the backup file\'s password first, then choose the file.', 'error');
+    return;
+  }
+  let settings;
+  try {
+    settings = await decryptSettings(await file.text(), password);
+  } catch (e) {
+    backupStatus(e.message, 'error');
+    return;
+  }
+  const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj?.[k] !== undefined).map((k) => [k, obj[k]]));
+  await chrome.storage.sync.set(pick(settings.sync, SYNC_KEYS));
+  await chrome.storage.local.set(pick(settings.local, LOCAL_KEYS));
+  await load();
+  await loadAi();
+  backupStatus('Imported. Your Zotero and AI settings are saved in this copy of the extension.', 'success');
+}
+
+document.getElementById('export-settings').addEventListener('click', exportSettings);
+document.getElementById('import-settings').addEventListener('click', () => {
+  if (!document.getElementById('backup-password').value) {
+    backupStatus('Type the backup file\'s password first, then choose the file.', 'error');
+    return;
+  }
+  document.getElementById('import-file').click();
+});
+document.getElementById('import-file').addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (file) importSettings(file);
+});

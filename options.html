@@ -138,6 +138,21 @@
   </div>
   <div id="ai-status"></div>
 
+  <h2>Back up or move your settings</h2>
+  <p>Save all settings (Zotero key and library, AI settings and Claude key) in one file encrypted with a password,
+     then load them into another browser or a new copy of the extension.</p>
+  <label>Password for the backup file
+    <input id="backup-password" type="password" autocomplete="new-password" placeholder="at least 8 characters" />
+  </label>
+  <div class="help">Use a password you don't use anywhere else. The file can only be opened with it, and it can't be recovered if you forget it.
+    Keep the file somewhere private: anyone with the file and the password has your keys.</div>
+  <div class="actions">
+    <button id="export-settings" class="secondary" type="button">Export settings…</button>
+    <button id="import-settings" class="secondary" type="button">Import settings…</button>
+    <input id="import-file" type="file" accept=".json,application/json" hidden />
+  </div>
+  <div id="backup-status"></div>
+
   <script type="module" src="options.js"></script>
 </body>
 </html>
