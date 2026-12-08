@@ -3,6 +3,7 @@
 import qrcode from './lib/vendor/qrcode.mjs';
 import { COMMANDS, DEFAULT_GESTURES, DEFAULT_MAP, PHONE_PAGE, commandFor } from './lib/gesture/commands.js';
 import { statusText } from './lib/gesture/relay-status.js';
+import { isValidRoom } from './lib/gesture/relay.js';
 
 const $ = (id) => document.getElementById(id);
 const ALL_SITES = { origins: ['<all_urls>'] };
@@ -27,7 +28,7 @@ function makeRoomCode(length = 10) {
 }
 
 async function settings() {
-  const s = await chrome.storage.local.get(['gestureEnabled', 'gestureRoom', 'gestureMap', 'gestureSeen', 'gestureTags']);
+  const s = await chrome.storage.local.get(['gestureEnabled', 'gestureRoom', 'gestureMap', 'gestureSeen', 'gestureTags', 'gestureMapFrom']);
   if (!s.gestureRoom) {
     s.gestureRoom = makeRoomCode();
     await chrome.storage.local.set({ gestureRoom: s.gestureRoom });
@@ -56,6 +57,7 @@ function renderMap(s) {
     const select = document.createElement('select');
     for (const c of COMMANDS) select.add(new Option(c.label, c.id));
     select.value = commandFor(id, map);
+    select.disabled = s.gestureMapFrom === 'display'; // chosen on the display page
     select.addEventListener('change', async () => {
       const cur = (await chrome.storage.local.get('gestureMap')).gestureMap || {};
       await chrome.storage.local.set({ gestureMap: { ...DEFAULT_MAP, ...cur, [id]: select.value } });
@@ -113,6 +115,7 @@ async function render() {
   $('g-tags').value = s.gestureTags || '';
   renderPairing(s.gestureRoom);
   renderMap(s);
+  $('g-map-from').hidden = s.gestureMapFrom !== 'display';
   const { gestureStatus, gestureLast } = await chrome.storage.session.get(['gestureStatus', 'gestureLast']);
   renderStatus(gestureStatus, s.gestureEnabled);
   renderLast(gestureLast);
@@ -138,8 +141,21 @@ $('g-enabled').addEventListener('change', async (e) => {
 
 $('g-new-room').addEventListener('click', async () => {
   if (!confirm('Make a new room code? The phone must then scan the new QR code.')) return;
-  await chrome.storage.local.set({ gestureRoom: makeRoomCode() });
+  await chrome.storage.local.set({ gestureRoom: makeRoomCode(), gestureMapFrom: '' }); // own room: own choices again
   render();
+});
+
+$('g-join').addEventListener('click', async () => {
+  // Accept the code, or a whole phone link that has ?room=CODE in it.
+  const raw = $('g-join-code').value.trim();
+  const code = (raw.match(/[?&]room=([^&#\s]+)/) || [])[1] ? decodeURIComponent(raw.match(/[?&]room=([^&#\s]+)/)[1]) : raw;
+  if (!isValidRoom(code)) {
+    status('That is not a room code. Copy the code that the display page shows under its QR code.', 'error');
+    return;
+  }
+  await chrome.storage.local.set({ gestureRoom: code });
+  $('g-join-code').value = '';
+  status('Joined the room ' + code + '. The phone now reaches the display page and this extension together.', 'success');
 });
 
 $('g-copy').addEventListener('click', async () => {
@@ -165,7 +181,7 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
     renderStatus(gestureStatus, gestureEnabled);
     renderLast(gestureLast);
   }
-  if (area === 'local' && (changes.gestureSeen || changes.gestureRoom || changes.gestureMap)) render();
+  if (area === 'local' && (changes.gestureSeen || changes.gestureRoom || changes.gestureMap || changes.gestureMapFrom)) render();
 });
 
 // If the permission was removed in Chrome's settings, turn gestures off.
