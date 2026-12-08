@@ -30,7 +30,7 @@ async function connect(newRoom, newInfo) {
       name: 'Zotero extension', // the phone shows "Connected to Zotero extension"
       onGesture: (event) => toWorker({ type: 'gesture:event', event }),
       // The display page's gesture map: it chooses the Zotero commands for the whole system.
-      onInfo: (i) => i.name === 'Display page' && toWorker({ type: 'gesture:displayMap', zotero: i.zotero || {}, commands: i.commands }),
+      onInfo: (i) => ['Sharp Axe', 'Display page'].includes(i.name) && toWorker({ type: 'gesture:displayMap', zotero: i.zotero || {}, commands: i.commands }),
       onStatus: (status, detail) => {
         toWorker({ type: 'gesture:status', status, detail: detail || null });
         if (status === 'connected') announce();
