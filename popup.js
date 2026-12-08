@@ -66,6 +66,15 @@ async function init() {
   typeSelect.addEventListener('change', () => changeType(typeSelect.value));
 
   $('#open-options').addEventListener('click', () => chrome.runtime.openOptionsPage());
+  $('#open-sharpaxe').addEventListener('click', async () => {
+    const url = 'https://jakeseegers.github.io/SharpAxeMethod/';
+    const tab = (await chrome.tabs.query({ url: url + '*' }))[0];
+    if (tab) {
+      await chrome.tabs.update(tab.id, { active: true });
+      await chrome.windows.update(tab.windowId, { focused: true });
+    } else await chrome.tabs.create({ url });
+    window.close();
+  });
   $('#open-shelf').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('bookshelf.html') }));
   $('#add-shelf').disabled = !target?.url || !/^(https?|file):/i.test(target.url);
   $('#add-shelf').addEventListener('click', async () => {
