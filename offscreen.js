@@ -29,6 +29,8 @@ async function connect(newRoom, newInfo) {
       role: 'display', // the phone looks for a "display" in the room
       name: 'Zotero extension', // the phone shows "Connected to Zotero extension"
       onGesture: (event) => toWorker({ type: 'gesture:event', event }),
+      // Requests from the phone: the bookshelf (the worker answers with relay.sendApp).
+      onApp: (message) => toWorker({ type: 'gesture:app', message }),
       // The display page's gesture map: it chooses the Zotero commands for the whole system.
       onInfo: (i) => ['Sharp Axe', 'Display page'].includes(i.name) && toWorker({ type: 'gesture:displayMap', zotero: i.zotero || {}, commands: i.commands }),
       onStatus: (status, detail) => {
@@ -70,6 +72,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   if (msg.type === 'result') {
     relay?.sendResult(msg.result);
+    sendResponse({ ok: true });
+    return false;
+  }
+  if (msg.type === 'app') {
+    relay?.sendApp(msg.message);
     sendResponse({ ok: true });
     return false;
   }
