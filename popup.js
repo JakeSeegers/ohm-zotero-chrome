@@ -4,6 +4,8 @@ import { scrapePage, recordToCsl, looksScholarly } from './lib/scrape.js';
 import { fetchPdfBytes, readPdf, findPdfIds, titleOnPage, pdfSearchMeta, pdfToCsl } from './lib/pdf.js';
 import { pageContext, pdfContext } from './lib/ai-verify.js';
 import { splitName, titleSimilarity } from './lib/sources.js';
+import { containerField, WEAK_SOURCE, NO_OFFICIAL_SEARCH, BOOK_TYPES } from './lib/fields.js';
+import { addToShelf } from './lib/shelf.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -13,8 +15,6 @@ let pageRecord = null; // scrapePage() result for this page (if we could read it
 let collectionsLoaded = false;
 let aiReady = false;
 
-// Sources that are only a guess (shown orange): the AI may replace these.
-const WEAK_SOURCE = /page text|web address|tab title|first heading|biggest text|author page links|site logo|copyright/;
 
 const ID_NAMES = { doi: 'DOI', arxiv: 'arXiv ID', pmid: 'PubMed ID', pmcid: 'PMCID', isbn: 'ISBN' };
 
@@ -31,13 +31,6 @@ const ITEM_TYPES = [
 ];
 
 // Where the "site / publication" box writes, in order of preference, with its label.
-const CONTAINER_FIELDS = [
-  ['publicationTitle', 'Publication'], ['bookTitle', 'Book title'], ['proceedingsTitle', 'Proceedings'],
-  ['blogTitle', 'Blog'], ['websiteTitle', 'Website'], ['encyclopediaTitle', 'Encyclopedia'],
-  ['dictionaryTitle', 'Dictionary'], ['forumTitle', 'Forum / site'], ['programTitle', 'Program'],
-  ['repository', 'Repository'], ['archive', 'Museum / archive'], ['studio', 'Studio / channel'],
-  ['institution', 'Institution'], ['university', 'University'], ['publisher', 'Publisher']
-];
 
 const FIELD_LABELS = {
   artworkMedium: 'Medium', artworkSize: 'Size', archiveLocation: 'Loc. in archive', archive: 'Archive',
@@ -59,7 +52,7 @@ async function init() {
   }
   if (!target) {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-    if (tab) target = { url: tab.url, title: tab.title, tabId: tab.id };
+    if (tab) target = { url: tab.url, title: tab.title, tabId: tab.id, favIconUrl: tab.favIconUrl };
   }
   if (target) {
     $('#target-title').textContent = target.title || target.url || '—';
@@ -73,6 +66,12 @@ async function init() {
   typeSelect.addEventListener('change', () => changeType(typeSelect.value));
 
   $('#open-options').addEventListener('click', () => chrome.runtime.openOptionsPage());
+  $('#open-shelf').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('bookshelf.html') }));
+  $('#add-shelf').disabled = !target?.url || !/^(https?|file):/i.test(target.url);
+  $('#add-shelf').addEventListener('click', async () => {
+    const { existed } = await addToShelf({ url: target.url, title: target.title, favIconUrl: target.favIconUrl });
+    setStatus(existed ? 'This page is on the reading shelf already: it moved to the front.' : 'Added to the reading shelf.', 'success');
+  });
   $('#doi-form').addEventListener('submit', (e) => {
     e.preventDefault();
     doLookup({ query: $('#doi').value }, 'you typed it');
@@ -361,11 +360,6 @@ function renderMatches(matches, lead, keepHint = false, heading = 'Official reco
 
 // ---------- The editable preview ----------
 
-function containerField(item) {
-  // Every type has an "archive" field, so only artworks use it as their "where".
-  if (item.itemType === 'artwork') return ['archive', 'Museum / archive'];
-  return CONTAINER_FIELDS.find(([f]) => f !== 'archive' && Object.prototype.hasOwnProperty.call(item, f)) || null;
-}
 
 function creatorsToText(creators) {
   return (creators || []).map((c) => (c.name != null && !c.lastName ? c.name : [c.lastName, c.firstName].filter(Boolean).join(', '))).join('\n');
@@ -556,9 +550,6 @@ async function fillWithAi() {
   await findOfficialRecord(accepted);
 }
 
-// Types that Crossref and Open Library do not hold.
-const NO_OFFICIAL_SEARCH = new Set(['artwork', 'videoRecording', 'film', 'tvBroadcast', 'radioBroadcast', 'podcast', 'audioRecording', 'forumPost', 'interview', 'letter', 'map', 'computerProgram']);
-const BOOK_TYPES = new Set(['book', 'bookSection']);
 
 /**
  * After the AI step, use what we now know to look for an official record:

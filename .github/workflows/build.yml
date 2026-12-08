@@ -19,6 +19,9 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Run the tests
+        run: npm test
+
       - name: Validate and package extension
         run: sh scripts/build.sh
 
