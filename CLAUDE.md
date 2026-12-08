@@ -9,7 +9,7 @@ Read `CLAUDE.md` in SharpAxeMethod for the user journeys and the rule: walk thro
 - `offscreen.js` holds the relay connection (role "display", name "Zotero extension"). It sends gestures and the phone's app messages (`gesture:app`) to the service worker.
 - `lib/gesture/background-gestures.js`:
   - Takes the gesture map from the info of "Sharp Axe" or "Display page" (`gesture:displayMap`). The options page only shows the map.
-  - Answers the phone: `shelf_get` and `shelf_action` → an app message `{ type: "shelf", ... }`.
+  - Answers the phone: `shelf_get` and `shelf_action` (read, unread, remove, open_computer, save_zotero) → an app message `{ type: "shelf", ... }`. A save adds `message` and `ok`.
   - Answers Sharp Axe pages (`onMessageExternal`, origin `https://jakeseegers.github.io`): `sharpaxe:link`, `sharpaxe:shelf`, `sharpaxe:shelfAction`.
   - Never saves a Sharp Axe page: it uses the last web tab instead (`isGesturePage`).
 - `lib/gesture/relay.js` is a copy of SharpAxeMethod `shared/relay.js`. Keep the two copies the same.
