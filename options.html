@@ -154,7 +154,7 @@
   </div>
   <div id="ai-status"></div>
 
-  <h2>Gestures from your phone</h2>
+  <h2>Gestures from your phone <span id="g-version" class="help" style="font-weight:normal"></span></h2>
   <p>Control the extension with gestures from the SharpAxe phone page: save the open page to Zotero,
      add it to your reading shelf, or open your bookshelf. The phone recognizes the gesture; only the gesture name is sent.</p>
   <label class="check-line"><input id="g-enabled" type="checkbox" /> Use gestures from the phone</label>
@@ -172,11 +172,17 @@
           <button id="g-new-room" class="secondary" type="button">New room code</button>
           <button id="g-reconnect" class="secondary" type="button">Reconnect</button>
         </div>
-        <div class="help">The phone can be in one room at a time. To use the SharpAxe display page again, scan its QR code.</div>
+        <div class="help">To use the phone with the SharpAxe display page and this extension together, put both in one room:
+          type the room code that the display page shows, then select Join. After that, one QR code connects the phone to both.</div>
+        <div class="row">
+          <input id="g-join-code" type="text" placeholder="Display page room code" autocomplete="off" spellcheck="false" />
+          <button id="g-join" class="secondary" type="button">Join</button>
+        </div>
       </div>
     </div>
 
     <label>Gesture commands</label>
+    <div id="g-map-from" class="help" hidden><b>These are chosen on the SharpAxe display page</b> (its gesture map: Edit → Zotero extension), so one gesture map controls the display page and this extension together. To choose them here again, make a new room code.</div>
     <table class="map"><tbody id="g-map"></tbody></table>
     <div class="help"><b>Save to Zotero</b> runs the popup's steps by itself: it looks up an ID, asks the AI to fill gaps (if the AI is on),
       uses an official record only if it is a strong match, and saves to the collection you used last. It does not save an item that is already in your library.
