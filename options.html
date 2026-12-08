@@ -155,45 +155,30 @@
   <div id="ai-status"></div>
 
   <h2>Gestures from your phone <span id="g-version" class="help" style="font-weight:normal"></span></h2>
-  <p>Control the extension with gestures from the SharpAxe phone page: save the open page to Zotero,
-     add it to your reading shelf, or open your bookshelf. The phone recognizes the gesture; only the gesture name is sent.</p>
+  <p>This extension is part of <b>Sharp Axe</b>. It links to Sharp Axe by itself when Sharp Axe is open in this Chrome,
+     and then your phone's gestures can save pages, add them to your reading shelf, or open your bookshelf.
+     You choose what each gesture does in Sharp Axe (<b>✋ Gestures</b>).</p>
+  <p><span id="g-link" class="pill" data-state="idle">Not linked</span><span id="g-relay" class="pill" data-state="idle">Not connected</span><span id="g-phone" class="pill" data-state="idle">Phone: —</span></p>
+  <p id="g-link-help" class="help"></p>
   <label class="check-line"><input id="g-enabled" type="checkbox" /> Use gestures from the phone</label>
-  <div class="help">Chrome asks for permission to read the open page without a click. The extension reads a page only when you do a gesture.</div>
 
-  <div id="g-box" hidden>
-    <p><span id="g-relay" class="pill" data-state="idle">Not connected</span><span id="g-phone" class="pill" data-state="idle">Phone: —</span></p>
-    <div class="pair">
-      <div id="g-qr" class="qr" aria-label="QR code for the phone page"></div>
-      <div>
-        <div class="help">Scan the QR code with your phone, or open the phone page and type this room code:</div>
-        <div id="g-room" class="room">—</div>
-        <div class="actions" style="margin-top:8px">
-          <button id="g-copy" class="secondary" type="button">Copy phone link</button>
-          <button id="g-new-room" class="secondary" type="button">New room code</button>
-          <button id="g-reconnect" class="secondary" type="button">Reconnect</button>
-        </div>
-        <div class="help">To use the phone with the SharpAxe display page and this extension together, put both in one room:
-          type the room code that the display page shows, then select Join. After that, one QR code connects the phone to both.</div>
-        <div class="row">
-          <input id="g-join-code" type="text" placeholder="Display page room code" autocomplete="off" spellcheck="false" />
-          <button id="g-join" class="secondary" type="button">Join</button>
-        </div>
-      </div>
-    </div>
-
-    <label>Gesture commands</label>
-    <div id="g-map-from" class="help" hidden><b>These are chosen on the SharpAxe display page</b> (its gesture map: Edit → Zotero extension), so one gesture map controls the display page and this extension together. To choose them here again, make a new room code.</div>
+  <div id="g-box">
+    <label>Zotero commands</label>
     <table class="map"><tbody id="g-map"></tbody></table>
-    <div class="help"><b>Save to Zotero</b> runs the popup's steps by itself: it looks up an ID, asks the AI to fill gaps (if the AI is on),
-      uses an official record only if it is a strong match, and saves to the collection you used last. It does not save an item that is already in your library.
-      A notification shows the result. Custom gestures from the phone appear here after you use them once.</div>
+    <div class="help">To change them, open Sharp Axe, select <b>✋ Gestures</b>, then <b>Edit</b> on a gesture and choose <b>Zotero extension (Chrome)</b>.
+      <b>Save to Zotero</b> runs the popup's steps by itself: it looks up an ID, asks the AI to fill gaps (if the AI is on),
+      uses an official record only if it is a strong match, and saves to the collection you used last. It does not save an item that is already in your library.</div>
 
     <label>Tags for items saved by a gesture
       <input id="g-tags" type="text" placeholder="for example: gesture, to read" />
     </label>
     <div class="help">Separate tags with commas. Leave empty for no tags.</div>
     <p id="g-last" class="help"></p>
-    <div class="actions"><a href="bookshelf.html" target="_blank">Open the bookshelf ↗</a></div>
+    <div class="actions">
+      <a id="g-open-sharpaxe" href="https://jakeseegers.github.io/SharpAxeMethod/" target="_blank">Open Sharp Axe ↗</a>
+      <a href="bookshelf.html" target="_blank">Open the bookshelf ↗</a>
+      <button id="g-reconnect" class="secondary" type="button">Reconnect</button>
+    </div>
   </div>
   <div id="g-status"></div>
 
