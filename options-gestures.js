@@ -6,6 +6,7 @@ import { statusText } from './lib/gesture/relay-status.js';
 
 const $ = (id) => document.getElementById(id);
 const ALL_SITES = { origins: ['<all_urls>'] };
+$('g-version').textContent = `(extension version ${chrome.runtime.getManifest().version})`;
 
 function status(text, kind) {
   const el = $('g-status');
