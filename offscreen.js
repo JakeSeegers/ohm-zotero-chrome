@@ -1,0 +1,71 @@
+// The hidden (offscreen) page. It keeps the connection to the phone, because the service worker
+// stops when it is idle. It sends each gesture to the service worker, which runs the command.
+// It also reads PDFs with pdf.js for the automatic save.
+//
+// An offscreen page can use only chrome.runtime, so the service worker gives it the room code.
+
+import { connectRelay } from './lib/gesture/relay.js';
+import { fetchPdfBytes, readPdf } from './lib/pdf.js';
+
+let relay = null;
+let room = null;
+
+const toWorker = (msg) => chrome.runtime.sendMessage(msg).catch(() => {});
+
+async function connect(newRoom) {
+  if (relay && room === newRoom) return;
+  relay?.close();
+  relay = null;
+  room = newRoom;
+  if (!room) return;
+  try {
+    relay = await connectRelay({
+      room,
+      role: 'display', // the phone looks for a "display" in the room
+      onGesture: (event) => toWorker({ type: 'gesture:event', event }),
+      onStatus: (status, detail) => toWorker({ type: 'gesture:status', status, detail: detail || null }),
+      onPeers: (roles) => toWorker({ type: 'gesture:peers', roles })
+    });
+  } catch (e) {
+    toWorker({ type: 'gesture:status', status: 'reconnecting', detail: { attempt: 1, waitMs: 0, message: e.message } });
+  }
+}
+
+let pdfjsPromise = null;
+function loadPdfjs() {
+  pdfjsPromise ||= import('./lib/vendor/pdf.min.mjs').then((m) => {
+    m.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL('lib/vendor/pdf.worker.min.mjs');
+    return m;
+  });
+  return pdfjsPromise;
+}
+
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.target !== 'offscreen') return false;
+  if (msg.type === 'connect') {
+    connect(msg.room).then(() => sendResponse({ ok: true }));
+    return true;
+  }
+  if (msg.type === 'reconnect') {
+    relay?.reconnect();
+    sendResponse({ ok: true });
+    return false;
+  }
+  if (msg.type === 'readPdf') {
+    (async () => {
+      try {
+        const bytes = await fetchPdfBytes(msg.url);
+        if (!bytes) return sendResponse({ ok: true, data: null });
+        const pdf = await readPdf(await loadPdfjs(), bytes);
+        sendResponse({ ok: true, data: JSON.parse(JSON.stringify(pdf)) });
+      } catch (e) {
+        sendResponse({ ok: false, error: e?.message || String(e) });
+      }
+    })();
+    return true;
+  }
+  return false;
+});
+
+// Ask the service worker for the room when this page starts.
+toWorker({ type: 'gesture:hello' }).then((r) => r?.room && connect(r.room));

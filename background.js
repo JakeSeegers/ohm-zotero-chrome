@@ -3,6 +3,9 @@ import { fetchCsl, enrichFromCrossref, zoteroTypeFor, cslToZotero } from './lib/
 import { identify, normalizeId, idToDoi } from './lib/ids.js';
 import { extractCitation, listOllamaModels, listClaudeModels, getAiSettings } from './lib/ai.js';
 import { verifyExtraction } from './lib/ai-verify.js';
+import { initGestures, handleGestureMessage } from './lib/gesture/background-gestures.js';
+import { addToShelf } from './lib/shelf.js';
+import { recentItems, libraryWebUrl } from './lib/zotero.js';
 
 /** Ask the AI about an excerpt, then keep only answers whose quotes check out. */
 async function aiFill({ context }) {
@@ -131,6 +134,11 @@ async function saveItem({ item, attach, collectionKey, tags }) {
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
+    id: 'shelf-page',
+    title: 'Add this page to the reading shelf',
+    contexts: ['page']
+  });
+  chrome.contextMenus.create({
     id: 'attach-link',
     title: 'Attach link to Zotero item…',
     contexts: ['link']
@@ -148,6 +156,10 @@ chrome.runtime.onInstalled.addListener(() => {
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === 'shelf-page') {
+    if (tab?.url) await addToShelf({ url: info.pageUrl || tab.url, title: tab.title, favIconUrl: tab.favIconUrl });
+    return;
+  }
   let url, title, note, linkOnly = false;
   if (info.menuItemId === 'attach-link') {
     url = info.linkUrl;
@@ -174,6 +186,8 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 });
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.target === 'offscreen') return false; // for the offscreen page, not for this worker
+  if (handleGestureMessage(msg, sendResponse)) return true;
   (async () => {
     try {
       if (msg?.type === 'searchItems') {
@@ -206,6 +220,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         sendResponse({ ok: true, data: await listCollections() });
       } else if (msg?.type === 'saveItem') {
         sendResponse({ ok: true, data: await saveItem(msg) });
+      } else if (msg?.type === 'recentItems') {
+        sendResponse({ ok: true, data: await recentItems(msg.limit) });
+      } else if (msg?.type === 'libraryWebUrl') {
+        sendResponse({ ok: true, data: await libraryWebUrl() });
       } else {
         sendResponse({ ok: false, error: 'Unknown message type' });
       }
@@ -215,3 +233,6 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   })();
   return true;
 });
+
+// Gestures from the phone (see lib/gesture/background-gestures.js).
+initGestures({ lookup, pageItem, saveItem, aiFill });
