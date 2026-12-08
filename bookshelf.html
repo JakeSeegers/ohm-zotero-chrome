@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>My bookshelf</title>
+  <link rel="icon" href="icons/icon32.png" />
+  <link rel="stylesheet" href="bookshelf.css" />
+</head>
+<body>
+  <header class="top">
+    <h1>My bookshelf</h1>
+    <input id="search" type="search" placeholder="Search the shelf and your Zotero library" autocomplete="off" />
+    <div class="top-buttons">
+      <button id="zotero-web" type="button" title="Open your library on zotero.org">Zotero web library ↗</button>
+      <button id="refresh" type="button" title="Load the Zotero shelf again">↻</button>
+      <button id="settings" type="button" title="Settings">⚙</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="case" aria-labelledby="h-toread">
+      <h2 id="h-toread">To read <span id="n-toread" class="count"></span></h2>
+      <div class="shelf"><div id="toread" class="books"></div></div>
+      <p class="hint">Add a page with a gesture from your phone, or right-click a page and select <b>Add this page to the reading shelf</b>.</p>
+    </section>
+
+    <section class="case" aria-labelledby="h-read">
+      <h2 id="h-read">Read <span id="n-read" class="count"></span></h2>
+      <div class="shelf"><div id="read" class="books"></div></div>
+    </section>
+
+    <section class="case" aria-labelledby="h-zotero">
+      <h2 id="h-zotero">Zotero library: recently added <span id="n-zotero" class="count"></span></h2>
+      <div class="shelf"><div id="zotero" class="books"></div></div>
+      <p id="zotero-note" class="hint"></p>
+    </section>
+  </main>
+
+  <aside id="card" class="card" hidden aria-live="polite">
+    <button id="card-close" class="close" type="button" aria-label="Close">×</button>
+    <div id="card-kind" class="kind"></div>
+    <h3 id="card-title"></h3>
+    <p id="card-meta" class="meta"></p>
+    <div id="card-buttons" class="card-buttons"></div>
+  </aside>
+
+  <script type="module" src="bookshelf.js"></script>
+</body>
+</html>

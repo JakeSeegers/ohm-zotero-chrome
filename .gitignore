@@ -5,3 +5,4 @@ node_modules/
 .claude/
 .idea/
 .vscode/
+vendor-src/node_modules/

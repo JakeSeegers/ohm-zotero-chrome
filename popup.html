@@ -8,17 +8,69 @@
 <body>
   <header>
     <div class="target">
-      <div class="label">Attaching</div>
+      <div class="label">This page</div>
       <div id="target-title" class="title">—</div>
       <div id="target-url" class="url">—</div>
     </div>
+    <button id="add-shelf" type="button" title="Add this page to the reading shelf">★</button>
+    <button id="open-shelf" type="button" title="Open the bookshelf">📚</button>
     <button id="open-options" type="button" title="Settings">⚙</button>
   </header>
+
+  <section class="panel" id="doi-panel">
+    <div class="section-label">Save as new item</div>
+    <form id="doi-form" class="doi-row">
+      <input id="doi" type="text" placeholder="DOI, ISBN, PubMed ID, arXiv ID, or a title" spellcheck="false" />
+      <button id="doi-lookup" type="submit">Look up</button>
+    </form>
+    <div class="hint-row"><span id="doi-source" class="hint"></span>
+      <a id="record-link" class="view-link" href="#" target="_blank" rel="noopener" hidden>Open the record ↗</a>
+      <button id="start-over" class="linkish" type="button" hidden>Start over</button></div>
+    <ul id="matches" class="matches" hidden></ul>
+    <div id="doi-preview" class="preview" hidden>
+      <div class="type-row">
+        <select id="item-type" title="Item type"></select>
+        <span id="type-why" class="hint"></span>
+      </div>
+      <label class="f"><span>Title <span class="src" id="src-title"></span></span><input id="f-title" type="text" /></label>
+      <label class="f"><span>Creators <span class="src" id="src-creators"></span></span><span class="hint">one per line: "Last, First" for a person, or a single name</span>
+        <textarea id="f-creators" rows="2" spellcheck="false"></textarea></label>
+      <div class="f-row">
+        <label class="f"><span>Date <span class="src" id="src-date"></span></span><input id="f-date" type="text" placeholder="e.g. 2024-09-18 or ca. 1890" /></label>
+        <label class="f" id="f-container-wrap"><span><span id="f-container-name">Website</span> <span class="src" id="src-container"></span></span><input id="f-container" type="text" /></label>
+      </div>
+      <div id="other-fields" class="other-fields"></div>
+      <div id="ai-row" class="ai-row" hidden>
+        <button id="ai-fill" class="ai-btn" type="button">✨ Fill gaps with AI</button>
+        <span id="ai-note" class="hint"></span>
+      </div>
+      <div id="ai-type" class="ai-type" hidden></div>
+      <details id="ai-peek" class="ai-peek" hidden><summary id="ai-peek-summary">What the AI sees</summary><pre id="ai-excerpt"></pre></details>
+      <button id="use-page-data" class="linkish" type="button" hidden>Use this page's own data instead</button>
+      <div class="dup" id="dup" hidden>
+        <div>Already in your library:</div>
+        <ul id="dup-list"></ul>
+        <div class="hint">Click one to attach this page to it instead.</div>
+      </div>
+      <div class="save-opts">
+        <label>Collection
+          <select id="collection"><option value="">(none)</option></select>
+        </label>
+        <label>Tags
+          <input id="tags" type="text" placeholder="comma, separated" />
+        </label>
+      </div>
+      <label class="check"><input id="attach-page" type="checkbox" checked /> Also attach this page's link</label>
+      <button id="doi-save" class="primary" type="button">Save to Zotero</button>
+    </div>
+  </section>
+
+  <div class="section-label pad">Or attach this page to an existing item</div>
   <div class="search-row">
-    <input id="search" type="search" placeholder="Search items by title / creator / year…" autofocus />
+    <input id="search" type="search" placeholder="Search items by title / creator / year…" />
   </div>
   <ul id="results" class="results"></ul>
   <div id="status" class="status"></div>
-  <script src="popup.js"></script>
+  <script type="module" src="popup.js"></script>
 </body>
 </html>
