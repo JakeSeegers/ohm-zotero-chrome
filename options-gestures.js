@@ -71,7 +71,7 @@ function renderMap(s) {
     showTry();
     tryBtn.addEventListener('click', async () => {
       const r = await chrome.runtime.sendMessage({ type: 'gesture:try', command: select.value });
-      status(r?.ok ? `Ran "${select.options[select.selectedIndex].text}": ${r.data}.` : r?.error || 'Failed.', r?.ok ? 'success' : 'error');
+      status(r?.ok ? (r.data?.text || 'Done.') : r?.error || 'Failed.', r?.ok && r.data?.ok !== false ? 'success' : 'error');
     });
     pick.append(select);
     const btnCell = document.createElement('td');

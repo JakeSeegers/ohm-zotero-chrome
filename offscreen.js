@@ -9,11 +9,16 @@ import { fetchPdfBytes, readPdf } from './lib/pdf.js';
 
 let relay = null;
 let room = null;
+let info = null; // the gesture list for the phone (from the service worker)
+let phones = 0;
+
+const announce = () => info && relay?.sendInfo(info);
 
 const toWorker = (msg) => chrome.runtime.sendMessage(msg).catch(() => {});
 
-async function connect(newRoom) {
-  if (relay && room === newRoom) return;
+async function connect(newRoom, newInfo) {
+  if (newInfo) info = newInfo;
+  if (relay && room === newRoom) return announce();
   relay?.close();
   relay = null;
   room = newRoom;
@@ -22,9 +27,18 @@ async function connect(newRoom) {
     relay = await connectRelay({
       room,
       role: 'display', // the phone looks for a "display" in the room
+      name: 'Zotero extension', // the phone shows "Connected to Zotero extension"
       onGesture: (event) => toWorker({ type: 'gesture:event', event }),
-      onStatus: (status, detail) => toWorker({ type: 'gesture:status', status, detail: detail || null }),
-      onPeers: (roles) => toWorker({ type: 'gesture:peers', roles })
+      onStatus: (status, detail) => {
+        toWorker({ type: 'gesture:status', status, detail: detail || null });
+        if (status === 'connected') announce();
+      },
+      onPeers: (roles) => {
+        toWorker({ type: 'gesture:peers', roles });
+        const n = roles.filter((r) => r === 'phone').length;
+        if (n > phones) announce(); // a phone joined: send it the gesture list
+        phones = n;
+      }
     });
   } catch (e) {
     toWorker({ type: 'gesture:status', status: 'reconnecting', detail: { attempt: 1, waitMs: 0, message: e.message } });
@@ -43,8 +57,19 @@ function loadPdfjs() {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.target !== 'offscreen') return false;
   if (msg.type === 'connect') {
-    connect(msg.room).then(() => sendResponse({ ok: true }));
+    connect(msg.room, msg.info).then(() => sendResponse({ ok: true }));
     return true;
+  }
+  if (msg.type === 'info') {
+    info = msg.info;
+    announce();
+    sendResponse({ ok: true });
+    return false;
+  }
+  if (msg.type === 'result') {
+    relay?.sendResult(msg.result);
+    sendResponse({ ok: true });
+    return false;
   }
   if (msg.type === 'reconnect') {
     relay?.reconnect();
@@ -68,4 +93,4 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 });
 
 // Ask the service worker for the room when this page starts.
-toWorker({ type: 'gesture:hello' }).then((r) => r?.room && connect(r.room));
+toWorker({ type: 'gesture:hello' }).then((r) => r?.room && connect(r.room, r.info));
