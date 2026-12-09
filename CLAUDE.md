@@ -12,6 +12,7 @@ Read `CLAUDE.md` in SharpAxeMethod for the user journeys and the rule: walk thro
   - Answers the phone: `shelf_get` and `shelf_action` (read, unread, remove, open_computer, save_zotero) → an app message `{ type: "shelf", ... }`. A save adds `message` and `ok`.
   - Answers Sharp Axe pages (`onMessageExternal`, origin `https://jakeseegers.github.io`): `sharpaxe:link`, `sharpaxe:shelf`, `sharpaxe:shelfAction`.
   - Never saves a Sharp Axe page: it uses the last web tab instead (`isGesturePage`).
+- `lib/assist.js`: the Claude helpers for Sharp Axe (steps, summary, parse_task). They use the AI settings and key of the extension (`lib/ai.js`). Sharp Axe never gets the key.
 - `lib/gesture/relay.js` is a copy of SharpAxeMethod `shared/relay.js`. Keep the two copies the same.
 - The extension id is fixed by the `key` in `manifest.json`. Sharp Axe uses this id (`shared/config.js`).
 
